@@ -1,6 +1,6 @@
 import os
 
-BOT_TOKEN = os.getenv("BOT_TOKEN", "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk")
+BOT_TOKEN = os.getenv("BOT_TOKEN","8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk")
 DB_PATH = os.getenv("DB_PATH", "tsarevo_service.db")
 
 WORK_HOURS = "10:00–21:00"
@@ -10,7 +10,7 @@ ADMIN_IDS: set[int] = {5127859662,8865466808}
 
 # Начальный список исполнителей: (telegram_id, "Имя Фамилия")
 INITIAL_EXECUTORS: list[tuple[int, str]] = [
-    # (987654321, "Иван Петров"),
+    # ("Нургалиев Давид"),
 ]
 
 COMPANY_SHARE = 0.35
