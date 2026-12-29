@@ -1,18 +1,15 @@
 import os
 
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk").strip()
-DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
+# Вставь сюда свежий токен из @BotFather (после запуска старый лучше отозвать через /revoke)
+BOT_TOKEN = (
+    os.getenv("BOT_TOKEN")
+    or "8660446916:AAFMtg2-vMiYWe5-aqQ8u9OgSjvBum99c8A"
+).strip()
 
+DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
 WORK_HOURS = "10:00–21:00"
 
-_raw_admins = (os.getenv("ADMIN_IDS") or "").strip()
-if _raw_admins:
-    ADMIN_IDS: set[int] = {
-        int(item.strip()) for item in _raw_admins.split(",") if item.strip().isdigit()
-    }
-else:
-    ADMIN_IDS = {5127859662, 8865466808}
-
+ADMIN_IDS: set[int] = {5127859662, 8865466808}
 INITIAL_EXECUTORS: list[tuple[int, str]] = []
 
 COMPANY_SHARE = 0.35
