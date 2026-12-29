@@ -18,7 +18,7 @@ def init_db() -> None:
                 username TEXT,
                 full_name TEXT,
                 phone TEXT,
-                role TEXT NOT NULL DEFAULT 'client', -- client | executor | admin
+                role TEXT NOT NULL DEFAULT 'client',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
