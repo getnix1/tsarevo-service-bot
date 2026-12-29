@@ -1,16 +1,24 @@
 import os
 
-BOT_TOKEN = os.getenv("8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk"
-DB_PATH = os.getenv("DB_PATH", "tsarevo_service.db")
+# На Bothost лучше задать BOT_TOKEN в переменных окружения.
+# Если переменная пустая или не задана — сработает резервное значение после `or`.
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk"
+DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
 
 WORK_HOURS = "10:00–21:00"
 
-# Telegram user_id администраторов (можно указать несколько через запятую)
-ADMIN_IDS: set[int] = {5127859662,8865466808}
+# ID администраторов (можно переопределить через переменную окружения ADMIN_IDS="id1,id2")
+_raw_admins = (os.getenv("ADMIN_IDS") or "").strip()
+if _raw_admins:
+    ADMIN_IDS: set[int] = {
+        int(item.strip()) for item in _raw_admins.split(",") if item.strip().isdigit()
+    }
+else:
+    ADMIN_IDS = {5127859662, 8865466808}
 
 # Начальный список исполнителей: (telegram_id, "Имя Фамилия")
 INITIAL_EXECUTORS: list[tuple[int, str]] = [
-    # ("Нургалиев Давид"),
+    # (987654321, "Иван Петров"),
 ]
 
 COMPANY_SHARE = 0.35
