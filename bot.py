@@ -12,7 +12,7 @@ from aiogram.types import (
     ReplyKeyboardRemove,
 )
 
-from config import ADMIN_IDS, BOT_TOKEN, TARIFFS, WORK_HOURS
+from config import ADMIN_IDS, BOT_TOKEN, DELIVERY_PERCENT, TARIFFS, WORK_HOURS
 from db import (
     assign_executor,
     create_order,
@@ -43,6 +43,7 @@ dp = Dispatcher()
 
 
 class OrderStates(StatesGroup):
+    delivery_amount = State()
     client_name = State()
     dog_name = State()
     address = State()
@@ -61,7 +62,9 @@ PRICES_TEXT = (
     "<b>Откапывание автомобиля от снега</b>\n"
     "Откопать автомобиль — 200 ₽\n\n"
     "<b>Уборка участка от снега</b>\n"
-    "Уборка участка — 500 ₽"
+    "Уборка участка — 500 ₽\n\n"
+    "<b>Доставка продуктов (из любого магазина)</b>\n"
+    "5% от стоимости заказа"
 )
 
 ABOUT_TEXT = (
@@ -75,6 +78,7 @@ FAQ_TEXT = (
     "<b>ЦС · Частые вопросы</b>\n\n"
     f"• Часы выполнения услуг: {WORK_HOURS}.\n"
     "• Абонементов на выгул собак нет — каждая прогулка оформляется отдельно.\n"
+    "• Доставка продуктов из любого магазина рассчитывается как 5% от суммы заказа.\n"
     "• До отправки заказа данные можно проверить и исправить."
 )
 
@@ -185,11 +189,25 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         await callback.message.edit_text("<b>Выберите услугу</b>", reply_markup=services_kb(), parse_mode="HTML")
     elif action == "srv":
         srv_key = parts[2]
-        await callback.message.edit_text(
-            f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите тариф:",
-            reply_markup=tariffs_kb(srv_key),
-            parse_mode="HTML",
-        )
+        if srv_key == "delivery":
+            await state.update_data(
+                client_id=uid,
+                service_key="delivery",
+                service_type=TARIFFS["delivery"]["title"],
+            )
+            await state.set_state(OrderStates.delivery_amount)
+            await callback.message.edit_text(
+                "<b>Доставка продуктов из любого магазина</b>\n\n"
+                "Стоимость доставки составляет <b>5%</b> от суммы заказа.\n"
+                "Введите ориентировочную <b>сумму заказа в рублях</b> (например: <code>1500</code>):",
+                parse_mode="HTML",
+            )
+        else:
+            await callback.message.edit_text(
+                f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите тариф:",
+                reply_markup=tariffs_kb(srv_key),
+                parse_mode="HTML",
+            )
     elif action == "tar":
         srv_key, idx = parts[2], int(parts[3])
         tariff_name, price = TARIFFS[srv_key]["options"][idx]
@@ -221,6 +239,34 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
+@dp.message(OrderStates.delivery_amount)
+async def step_delivery_amount(message: Message, state: FSMContext):
+    raw = (message.text or "").strip().replace(",", ".").replace(" ", "")
+    try:
+        amount = float(raw)
+        if amount <= 0:
+            raise ValueError
+    except ValueError:
+        await message.answer(
+            "Введите корректную сумму заказа числом больше 0 (например: <code>1500</code>):",
+            parse_mode="HTML",
+        )
+        return
+
+    delivery_price = max(1, round(amount * DELIVERY_PERCENT))
+    await state.update_data(
+        tariff_name=f"5% от заказа ({amount:g} ₽)",
+        price=delivery_price,
+    )
+    await state.set_state(OrderStates.client_name)
+    await message.answer(
+        f"Сумма заказа: <b>{amount:g} ₽</b>\n"
+        f"Стоимость доставки (5%): <b>{delivery_price} ₽</b>\n\n"
+        "Введите ваше <b>имя</b>:",
+        parse_mode="HTML",
+    )
+
+
 @dp.message(OrderStates.client_name)
 async def step_name(message: Message, state: FSMContext):
     name = (message.text or "").strip()
@@ -242,6 +288,12 @@ async def step_name(message: Message, state: FSMContext):
         await state.set_state(OrderStates.address)
         await message.answer(
             "Укажите <b>адрес участка</b> (улица, дом/участок, ориентиры):",
+            parse_mode="HTML",
+        )
+    elif data["service_key"] == "delivery":
+        await state.set_state(OrderStates.address)
+        await message.answer(
+            "Укажите <b>адрес доставки</b> (корпус, подъезд, этаж, квартира):",
             parse_mode="HTML",
         )
     else:
@@ -289,6 +341,8 @@ async def step_time(message: Message, state: FSMContext):
         prompt = "Укажите <b>марку, госномер и детали откапывания</b> (или «-»):"
     elif data["service_key"] == "plot_snow":
         prompt = "Укажите <b>размер участка, куда сгребать снег и прочие детали</b> (или «-»):"
+    elif data["service_key"] == "delivery":
+        prompt = "Укажите <b>название магазина и список продуктов</b>:"
     else:
         prompt = "Добавьте <b>дополнительный комментарий</b> (или «-»):"
     await message.answer(prompt, parse_mode="HTML")
@@ -508,6 +562,8 @@ async def executor_callbacks(callback: CallbackQuery):
 
 
 async def main():
+    if not BOT_TOKEN or BOT_TOKEN == "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk":
+        raise RuntimeError("Не задан BOT_TOKEN: укажите переменную окружения или токен в config.py")
     init_db()
     bot = Bot(token=BOT_TOKEN)
     await dp.start_polling(bot)
