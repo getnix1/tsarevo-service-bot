@@ -3,7 +3,7 @@ import os
 # Вставь сюда свежий токен из @BotFather (после запуска старый лучше отозвать через /revoke)
 BOT_TOKEN = (
     os.getenv("BOT_TOKEN")
-    or "8660446916:AAFMtg2-vMiYWe5-aqQ8u9OgSjvBum99c8A"
+    or "8660446916:AAEpZQIhdXVlhLNocjiqt1-XF7r3KnfZK7g"
 ).strip()
 
 DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
