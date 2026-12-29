@@ -1,13 +1,10 @@
 import os
 
-# На Bothost лучше задать BOT_TOKEN в переменных окружения.
-# Если переменная пустая или не задана — сработает резервное значение после `or`.
-BOT_TOKEN = (os.getenv("BOT_TOKEN") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk"
+BOT_TOKEN = (os.getenv("BOT_TOKEN") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk").strip()
 DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
 
 WORK_HOURS = "10:00–21:00"
 
-# ID администраторов (можно переопределить через переменную окружения ADMIN_IDS="id1,id2")
 _raw_admins = (os.getenv("ADMIN_IDS") or "").strip()
 if _raw_admins:
     ADMIN_IDS: set[int] = {
@@ -16,14 +13,11 @@ if _raw_admins:
 else:
     ADMIN_IDS = {5127859662, 8865466808}
 
-# Начальный список исполнителей: (telegram_id, "Имя Фамилия")
-INITIAL_EXECUTORS: list[tuple[int, str]] = [
-    # (987654321, "Иван Петров"),
-]
+INITIAL_EXECUTORS: list[tuple[int, str]] = []
 
 COMPANY_SHARE = 0.35
 EXECUTOR_SHARE = 0.65
-DELIVERY_PERCENT = 0.05  # 5% от суммы заказа
+DELIVERY_PERCENT = 0.05
 
 TARIFFS = {
     "trash": {
