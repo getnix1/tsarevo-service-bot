@@ -29,6 +29,7 @@ def services_kb() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="Выгул собак · от 99 ₽", callback_data="c:srv:dog")],
             [InlineKeyboardButton(text="Откапывание авто от снега · 200 ₽", callback_data="c:srv:snow")],
             [InlineKeyboardButton(text="Уборка участка от снега · 500 ₽", callback_data="c:srv:plot_snow")],
+            [InlineKeyboardButton(text="Доставка продуктов · 5% от заказа", callback_data="c:srv:delivery")],
             [InlineKeyboardButton(text="← Главное меню", callback_data="c:main")],
         ]
     )
