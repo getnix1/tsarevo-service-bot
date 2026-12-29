@@ -142,8 +142,6 @@ async def cmd_set_executor(message: Message):
     await message.answer(f"Пользователь {exec_id} ({name}) назначен исполнителем.")
 
 
-# ---------- КЛИЕНТ ----------
-
 @dp.callback_query(F.data.startswith("c:"))
 async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
@@ -280,25 +278,16 @@ async def step_name(message: Message, state: FSMContext):
         await message.answer("Введите <b>кличку собаки</b>:", parse_mode="HTML")
     elif data["service_key"] == "snow":
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "Укажите <b>местонахождение автомобиля</b> (корпус, парковка, ориентиры):",
-            parse_mode="HTML",
-        )
+        await message.answer("Укажите <b>местонахождение автомобиля</b>:", parse_mode="HTML")
     elif data["service_key"] == "plot_snow":
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "Укажите <b>адрес участка</b> (улица, дом/участок, ориентиры):",
-            parse_mode="HTML",
-        )
+        await message.answer("Укажите <b>адрес участка</b>:", parse_mode="HTML")
     elif data["service_key"] == "delivery":
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "Укажите <b>адрес доставки</b> (корпус, подъезд, этаж, квартира):",
-            parse_mode="HTML",
-        )
+        await message.answer("Укажите <b>адрес доставки</b>:", parse_mode="HTML")
     else:
         await state.set_state(OrderStates.address)
-        await message.answer("Укажите <b>адрес</b> (корпус, подъезд, этаж, квартира):", parse_mode="HTML")
+        await message.answer("Укажите <b>адрес</b>:", parse_mode="HTML")
 
 
 @dp.message(OrderStates.dog_name)
@@ -402,8 +391,6 @@ async def step_phone(message: Message, state: FSMContext):
     await message.answer(summary, reply_markup=confirm_order_kb(), parse_mode="HTML")
 
 
-# ---------- АДМИНИСТРАТОР ----------
-
 @dp.callback_query(F.data.startswith("a:"))
 async def admin_callbacks(callback: CallbackQuery):
     if get_user_role(callback.from_user.id, ADMIN_IDS) != "admin":
@@ -492,8 +479,6 @@ async def admin_callbacks(callback: CallbackQuery):
     await callback.answer()
 
 
-# ---------- ИСПОЛНИТЕЛЬ ----------
-
 @dp.callback_query(F.data.startswith("e:"))
 async def executor_callbacks(callback: CallbackQuery):
     uid = callback.from_user.id
@@ -562,8 +547,8 @@ async def executor_callbacks(callback: CallbackQuery):
 
 
 async def main():
-    if not BOT_TOKEN or BOT_TOKEN == "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk":
-        raise RuntimeError("Не задан BOT_TOKEN: укажите переменную окружения или токен в config.py")
+    if not BOT_TOKEN:
+        raise RuntimeError("Не задан BOT_TOKEN: укажите его в config.py или переменных окружения")
     init_db()
     bot = Bot(token=BOT_TOKEN)
     await dp.start_polling(bot)
