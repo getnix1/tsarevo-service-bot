@@ -1,0 +1,222 @@
+import sqlite3
+from typing import Any
+from config import COMPANY_SHARE, DB_PATH, EXECUTOR_SHARE, INITIAL_EXECUTORS
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    with get_conn() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                tg_id INTEGER PRIMARY KEY,
+                username TEXT,
+                full_name TEXT,
+                phone TEXT,
+                role TEXT NOT NULL DEFAULT 'client', -- client | executor | admin
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_code TEXT UNIQUE NOT NULL,
+                client_id INTEGER NOT NULL,
+                executor_id INTEGER,
+                client_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                service_type TEXT NOT NULL,
+                tariff_name TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                company_share REAL NOT NULL,
+                executor_share REAL NOT NULL,
+                address TEXT NOT NULL,
+                desired_time TEXT NOT NULL,
+                comment TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Новый',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (client_id) REFERENCES users(tg_id),
+                FOREIGN KEY (executor_id) REFERENCES users(tg_id)
+            );
+            """
+        )
+        for exec_id, name in INITIAL_EXECUTORS:
+            conn.execute(
+                """
+                INSERT INTO users (tg_id, full_name, role)
+                VALUES (?, ?, 'executor')
+                ON CONFLICT(tg_id) DO UPDATE SET role='executor', full_name=excluded.full_name
+                """,
+                (exec_id, name),
+            )
+
+
+def upsert_user(
+    tg_id: int,
+    username: str | None,
+    full_name: str,
+    phone: str | None = None,
+    admin_ids: set[int] | None = None,
+) -> None:
+    admin_ids = admin_ids or set()
+    with get_conn() as conn:
+        row = conn.execute("SELECT role, phone FROM users WHERE tg_id = ?", (tg_id,)).fetchone()
+        role = "admin" if tg_id in admin_ids else (row["role"] if row else "client")
+        final_phone = phone or (row["phone"] if row else None)
+        conn.execute(
+            """
+            INSERT INTO users (tg_id, username, full_name, phone, role)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(tg_id) DO UPDATE SET
+                username=excluded.username,
+                full_name=COALESCE(excluded.full_name, users.full_name),
+                phone=COALESCE(excluded.phone, users.phone),
+                role=excluded.role
+            """,
+            (tg_id, username, full_name, final_phone, role),
+        )
+
+
+def get_user_role(tg_id: int, admin_ids: set[int]) -> str:
+    if tg_id in admin_ids:
+        return "admin"
+    with get_conn() as conn:
+        row = conn.execute("SELECT role FROM users WHERE tg_id = ?", (tg_id,)).fetchone()
+        return row["role"] if row else "client"
+
+
+def set_user_role(tg_id: int, role: str, full_name: str | None = None) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (tg_id, full_name, role)
+            VALUES (?, ?, ?)
+            ON CONFLICT(tg_id) DO UPDATE SET
+                role=excluded.role,
+                full_name=COALESCE(excluded.full_name, users.full_name)
+            """,
+            (tg_id, full_name or f"User {tg_id}", role),
+        )
+
+
+def list_executors() -> list[sqlite3.Row]:
+    with get_conn() as conn:
+        return conn.execute("SELECT * FROM users WHERE role = 'executor' ORDER BY full_name").fetchall()
+
+
+def create_order(data: dict[str, Any]) -> dict[str, Any]:
+    price = int(data["price"])
+    company_share = round(price * COMPANY_SHARE, 2)
+    executor_share = round(price * EXECUTOR_SHARE, 2)
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO orders (
+                order_code, client_id, client_name, phone, service_type, tariff_name,
+                price, company_share, executor_share, address, desired_time, comment, status
+            ) VALUES ('TEMP', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Новый')
+            """,
+            (
+                data["client_id"],
+                data["client_name"],
+                data["phone"],
+                data["service_type"],
+                data["tariff_name"],
+                price,
+                company_share,
+                executor_share,
+                data["address"],
+                data["desired_time"],
+                data.get("comment", ""),
+            ),
+        )
+        order_id = cur.lastrowid
+        order_code = f"ЦС-{order_id:06d}"
+        conn.execute("UPDATE orders SET order_code = ? WHERE id = ?", (order_code, order_id))
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return dict(row)
+
+
+def get_order(order_id: int) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_orders(
+    statuses: list[str] | None = None,
+    executor_id: int | None = None,
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM orders WHERE 1=1"
+    params: list[Any] = []
+    if statuses:
+        placeholders = ",".join("?" for _ in statuses)
+        sql += f" AND status IN ({placeholders})"
+        params.extend(statuses)
+    if executor_id is not None:
+        sql += " AND executor_id = ?"
+        params.append(executor_id)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def update_order_status(order_id: int, status: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (status, order_id),
+        )
+    return get_order(order_id)
+
+
+def assign_executor(order_id: int, executor_id: int) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE orders
+            SET executor_id = ?, status = 'Назначен исполнитель', updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (executor_id, order_id),
+        )
+    return get_order(order_id)
+
+
+def get_stats(executor_id: int | None = None) -> dict[str, Any]:
+    with get_conn() as conn:
+        if executor_id is None:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_orders,
+                    SUM(CASE WHEN status = 'Выполнен' THEN 1 ELSE 0 END) AS done_orders,
+                    SUM(CASE WHEN status = 'Отменён' THEN 1 ELSE 0 END) AS canceled_orders,
+                    COALESCE(SUM(CASE WHEN status = 'Выполнен' THEN price ELSE 0 END), 0) AS revenue,
+                    COALESCE(SUM(CASE WHEN status = 'Выполнен' THEN company_share ELSE 0 END), 0) AS company_income,
+                    COALESCE(SUM(CASE WHEN status = 'Выполнен' THEN executor_share ELSE 0 END), 0) AS executors_income
+                FROM orders
+                """
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_orders,
+                    SUM(CASE WHEN status = 'Выполнен' THEN 1 ELSE 0 END) AS done_orders,
+                    SUM(CASE WHEN status = 'Отменён' THEN 1 ELSE 0 END) AS canceled_orders,
+                    COALESCE(SUM(CASE WHEN status = 'Выполнен' THEN executor_share ELSE 0 END), 0) AS my_income
+                FROM orders
+                WHERE executor_id = ?
+                """,
+                (executor_id,),
+            ).fetchone()
+        return dict(row)
