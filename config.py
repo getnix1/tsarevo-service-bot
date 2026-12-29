@@ -1,6 +1,6 @@
 import os
 
-BOT_TOKEN = os.getenv("BOT_TOKEN") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk"
+BOT_TOKEN = os.getenv("8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk") or "8660446916:AAG9BuvzXWX56bRUzu1FTsV__D7AAmGfCLk"
 DB_PATH = os.getenv("DB_PATH", "tsarevo_service.db")
 
 WORK_HOURS = "10:00–21:00"
