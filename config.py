@@ -1,6 +1,7 @@
 import os
 
-# Вставь сюда свежий токен из @BotFather (после запуска старый лучше отозвать через /revoke)
+# Лучше задать BOT_TOKEN в переменных окружения Bothost.
+# Если переменная пустая или не задана — сработает токен после `or`.
 BOT_TOKEN = (
     os.getenv("BOT_TOKEN")
     or "8660446916:AAEpZQIhdXVlhLNocjiqt1-XF7r3KnfZK7g"
@@ -14,11 +15,10 @@ INITIAL_EXECUTORS: list[tuple[int, str]] = []
 
 COMPANY_SHARE = 0.35
 EXECUTOR_SHARE = 0.65
-DELIVERY_PERCENT = 0.05
 
 TARIFFS = {
     "trash": {
-        "title": "Вынос мусора",
+        "title": "🗑 Вынос мусора",
         "options": [
             ("1 пакет", 50),
             ("2 пакета", 75),
@@ -28,7 +28,7 @@ TARIFFS = {
         ],
     },
     "dog": {
-        "title": "Выгул собак",
+        "title": "🐕 Выгул собак",
         "options": [
             ("10 минут", 99),
             ("20 минут", 149),
@@ -38,20 +38,16 @@ TARIFFS = {
         ],
     },
     "snow": {
-        "title": "Откапывание автомобиля от снега",
+        "title": "🚗 Откапывание автомобиля от снега",
         "options": [
             ("Откопать автомобиль", 200),
         ],
     },
     "plot_snow": {
-        "title": "Уборка участка от снега",
+        "title": "❄️ Уборка участка от снега",
         "options": [
             ("Уборка участка", 500),
         ],
-    },
-    "delivery": {
-        "title": "Доставка продуктов",
-        "options": [],
     },
 }
 
