@@ -1,10 +1,8 @@
 import os
 
-# Лучше задать BOT_TOKEN в переменных окружения Bothost.
-# Если переменная пустая или не задана — сработает токен после `or`.
 BOT_TOKEN = (
     os.getenv("BOT_TOKEN")
-    or "8660446916:AAEpZQIhdXVlhLNocjiqt1-XF7r3KnfZK7g"
+    or "8660446916:AAE-eyxE3gTUx-S2Qf-i7y6TClMymzrhj4o"
 ).strip()
 
 DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
