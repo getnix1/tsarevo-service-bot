@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sys
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -38,7 +39,7 @@ from keyboards import (
     tariffs_kb,
 )
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 dp = Dispatcher()
 
 
@@ -531,5 +532,4 @@ async def executor_callbacks(callback: CallbackQuery):
     elif action == "orders":
         orders = list_orders(executor_id=uid, limit=15)
         if not orders:
-            await callback.message.edit_text("📭 Назначенных заказов пока нет.", reply_markup=executor_home_kb())
-   
+            await callback.message.edit_text("📭 Назначенных заказов пока нет.", reply_
