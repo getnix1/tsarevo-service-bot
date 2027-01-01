@@ -532,4 +532,87 @@ async def executor_callbacks(callback: CallbackQuery):
     elif action == "orders":
         orders = list_orders(executor_id=uid, limit=15)
         if not orders:
-            await callback.message.edit_text("📭 Назначенных заказов пока нет.", reply_
+            await callback.message.edit_text("📭 Назначенных заказов пока нет.", reply_markup=executor_home_kb())
+        else:
+            rows = [
+                [
+                    InlineKeyboardButton(
+                        text=f"{STATUS_EMOJI.get(o['status'], '📌')} {o['order_code']} · {o['executor_share']} ₽",
+                        callback_data=f"e:view:{o['id']}",
+                    )
+                ]
+                for o in orders
+            ]
+            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="e:home")])
+            await callback.message.edit_text(
+                "<b>📋 Мои заказы</b>",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+                parse_mode="HTML",
+            )
+    elif action == "view":
+        oid = int(parts[2])
+        o = get_order(oid)
+        if not o or (o["executor_id"] != uid and get_user_role(uid, ADMIN_IDS) != "admin"):
+            await callback.answer("Нет доступа к заказу", show_alert=True)
+            return
+        await callback.message.edit_text(
+            format_order(o),
+            reply_markup=executor_order_kb(oid, o["status"]),
+            parse_mode="HTML",
+        )
+    elif action in ("acc", "dec", "start", "done"):
+        oid = int(parts[2])
+        o = get_order(oid)
+        if not o or o["executor_id"] != uid:
+            await callback.answer("Нет доступа к заказу", show_alert=True)
+            return
+        if action == "acc":
+            order = update_order_status(oid, "Принят")
+            await notify_admins(callback.bot, f"✅ Исполнитель {uid} принял заказ {order['order_code']}.")
+        elif action == "dec":
+            order = update_order_status(oid, "Новый")
+            await notify_admins(callback.bot, f"↩️ Исполнитель {uid} отклонил заказ {order['order_code']}.")
+        elif action == "start":
+            order = update_order_status(oid, "В работе")
+            await notify_client_status(callback.bot, order, "исполнитель приступил к работе.")
+        else:
+            order = update_order_status(oid, "Выполнен")
+            await notify_client_status(callback.bot, order, "заказ выполнен.")
+            await notify_admins(
+                callback.bot,
+                f"🏁 Заказ {order['order_code']} выполнен (доля исполнителя: {order['executor_share']} ₽).",
+            )
+        await callback.message.edit_text(
+            format_order(order),
+            reply_markup=executor_order_kb(oid, order["status"]),
+            parse_mode="HTML",
+        )
+    elif action == "stats":
+        s = get_stats(executor_id=uid)
+        text = (
+            "💵 <b>Мой заработок и история</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"📦 Всего назначено: <b>{s['total_orders']}</b>\n"
+            f"🏁 Выполнено: <b>{s['done_orders']}</b>\n"
+            f"❌ Отменено: <b>{s['canceled_orders']}</b>\n"
+            f"💰 Мой заработок (65%): <b>{s['my_income']} ₽</b>"
+        )
+        await callback.message.edit_text(
+            text,
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="e:home")]]
+            ),
+            parse_mode="HTML",
+        )
+    await callback.answer()
+
+
+async def main():
+    logging.info("Starting Tsarevo Service bot...")
+    init_db()
+    bot = Bot(token=BOT_TOKEN)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
