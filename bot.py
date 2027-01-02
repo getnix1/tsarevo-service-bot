@@ -55,43 +55,55 @@ class AdminStates(StatesGroup):
 
 
 PRICES_TEXT = (
-    f"<b>ЦАРЁВО СЕРВИС · НАШИ ЦЕНЫ</b>\n"
-    f"Часы работы: <b>{WORK_HOURS}</b>\n"
-    "------------------\n\n"
-    "<b>Вынос мусора</b>\n"
-    "- 1 пакет — <b>50 ₽</b>\n"
-    "- 2 пакета — <b>75 ₽</b>\n"
-    "- 3 пакета — <b>100 ₽</b>\n"
-    "- 4 пакета — <b>125 ₽</b>\n"
-    "- 5 пакетов — <b>150 ₽</b>\n\n"
-    "<b>Выгул собак</b>\n"
-    "- 10 минут — <b>99 ₽</b>\n"
-    "- 20 минут — <b>149 ₽</b>\n"
-    "- 30 минут — <b>199 ₽</b>\n"
-    "- 45 минут — <b>249 ₽</b>\n"
-    "- 60 минут — <b>299 ₽</b>\n\n"
-    "<b>Откапывание автомобиля от снега</b>\n"
-    "- Откопать автомобиль — <b>200 ₽</b>\n\n"
-    "<b>Уборка участка от снега</b>\n"
-    "- Уборка участка — <b>500 ₽</b>"
+    f"✨ <b>ЦАРЁВО СЕРВИС · НАШИ ЦЕНЫ</b>\n"
+    f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n\n"
+    "🗑 <b>Вынос мусора</b>\n"
+    "• 1 пакет — <b>50 ₽</b>\n"
+    "• 2 пакета — <b>75 ₽</b>\n"
+    "• 3 пакета — <b>100 ₽</b>\n"
+    "• 4 пакета — <b>125 ₽</b>\n"
+    "• 5 пакетов — <b>150 ₽</b>\n\n"
+    "🐕 <b>Выгул собак</b>\n"
+    "• 10 минут — <b>99 ₽</b>\n"
+    "• 20 минут — <b>149 ₽</b>\n"
+    "• 30 минут — <b>199 ₽</b>\n"
+    "• 45 минут — <b>249 ₽</b>\n"
+    "• 60 минут — <b>299 ₽</b>\n\n"
+    "🚗 <b>Откапывание автомобиля от снега</b>\n"
+    "• Откопать автомобиль — <b>200 ₽</b>\n\n"
+    "❄️ <b>Уборка участка от снега</b>\n"
+    "• Уборка участка — <b>500 ₽</b>"
 )
 
 ABOUT_TEXT = (
-    "<b>ЦАРЁВО СЕРВИС · О НАС</b>\n"
-    "------------------\n\n"
+    "ℹ️ <b>ЦАРЁВО СЕРВИС · О НАС</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n\n"
     "«Царёво Сервис» — бытовые услуги для жителей <b>ЖК Царёво</b>.\n\n"
-    "- Приём заявок: <b>круглосуточно</b>\n"
-    f"- Выполнение услуг: <b>{WORK_HOURS}</b>\n"
-    "- Свои постоянные и проверенные исполнители"
+    "• 📥 Приём заявок: <b>круглосуточно</b>\n"
+    f"• 🕒 Выполнение услуг: <b>{WORK_HOURS}</b>\n"
+    "• 👷 Свои постоянные и проверенные исполнители"
 )
 
 FAQ_TEXT = (
-    "<b>ЦАРЁВО СЕРВИС · ЧАСТЫЕ ВОПРОСЫ</b>\n"
-    "------------------\n\n"
-    f"- Когда работаете: ежедневно с {WORK_HOURS.replace('–', ' до ')}.\n"
-    "- Абонементов на выгул нет.\n"
-    "- Перед отправкой заказа доступна сводка."
+    "❓ <b>ЦАРЁВО СЕРВИС · ЧАСТЫЕ ВОПРОСЫ</b>\n"
+    "━━━━━━━━━━━━━━━━━━\n\n"
+    f"• 🕒 <b>Когда вы работаете?</b>\n"
+    f"  Ежедневно с {WORK_HOURS.replace('–', ' до ')}.\n\n"
+    "• 🐕 <b>Есть ли абонементы на выгул?</b>\n"
+    "  Нет, каждая прогулка оформляется отдельно.\n\n"
+    "• ✏️ <b>Можно ли исправить заказ?</b>\n"
+    "  Да, перед отправкой вы увидите сводку и сможете всё проверить."
 )
+
+STATUS_EMOJI = {
+    "Новый": "🆕",
+    "Принят": "✅",
+    "Назначен исполнитель": "👤",
+    "В работе": "🚀",
+    "Выполнен": "🏁",
+    "Отменён": "❌",
+}
 
 
 async def safe_edit_text(
@@ -122,18 +134,19 @@ def decline_order_with_cooldown(order_id: int) -> dict:
 
 
 def format_order(o: dict) -> str:
+    st_emoji = STATUS_EMOJI.get(o["status"], "📌")
     cd_left = get_cooldown_left(int(o["id"]))
-    cd_line = f"КД на заказе: <b>{format_cd(cd_left)}</b>\n" if cd_left > 0 else ""
+    cd_line = f"⏱ <b>КД на заказе:</b> <b>{format_cd(cd_left)}</b>\n" if cd_left > 0 else ""
     return (
-        f"<b>Заказ {o['order_code']}</b> · <code>{o['status']}</code>\n"
-        "------------------\n"
-        f"Услуга: {o['service_type']} — {o['tariff_name']}\n"
-        f"Стоимость: <b>{o['price']} ₽</b>\n"
-        f"Клиент: {o['client_name']} ({o['phone']})\n"
-        f"Адрес: {o['address']}\n"
-        f"Время: {o['desired_time']}\n"
-        f"Комментарий: {o['comment'] or '—'}\n"
-        f"Исполнитель ID: {o['executor_id'] or 'не назначен'}\n"
+        f"🧾 <b>Заказ {o['order_code']}</b> · {st_emoji} <code>{o['status']}</code>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🔹 <b>Услуга:</b> {o['service_type']} — {o['tariff_name']}\n"
+        f"💰 <b>Стоимость:</b> <b>{o['price']} ₽</b>\n"
+        f"👤 <b>Клиент:</b> {o['client_name']} ({o['phone']})\n"
+        f"📍 <b>Адрес:</b> {o['address']}\n"
+        f"🕒 <b>Время:</b> {o['desired_time']}\n"
+        f"📝 <b>Комментарий:</b> {o['comment'] or '—'}\n"
+        f"👷 <b>Исполнитель ID:</b> {o['executor_id'] or 'не назначен'}\n"
         f"{cd_line}"
     )
 
@@ -150,7 +163,7 @@ async def notify_client_status(bot: Bot, order: dict, message: str) -> None:
     try:
         await bot.send_message(
             order["client_id"],
-            f"<b>Заказ {order['order_code']}</b>: {message}",
+            f"🔔 <b>Заказ {order['order_code']}</b>: {message}",
             parse_mode="HTML",
         )
     except Exception:
@@ -167,16 +180,17 @@ def is_blocked(user_id: int, username: str | None) -> bool:
 async def cmd_start(message: Message, state: FSMContext):
     u = message.from_user
     if is_blocked(u.id, u.username):
-        await message.answer("Доступ к боту ограничен.")
+        await message.answer("🚫 Доступ к боту ограничен.")
         return
     await state.clear()
     db.upsert_user(u.id, u.username, u.full_name, admin_ids=ADMIN_IDS)
     role = db.get_user_role(u.id, ADMIN_IDS)
     await message.answer(
-        "<b>ЦС | ЦАРЁВО СЕРВИС</b>\n"
-        "------------------\n"
-        f"Часы работы: <b>{WORK_HOURS}</b>\n"
-        "Выберите нужный раздел:",
+        "✨ <b>ЦС | ЦАРЁВО СЕРВИС</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n"
+        "Помогаем с бытовыми делами в ЖК Царёво.\n\n"
+        "👇 Выберите нужный раздел:",
         reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
         parse_mode="HTML",
     )
@@ -193,7 +207,7 @@ async def cmd_set_executor(message: Message):
     exec_id = int(parts[1])
     name = parts[2] if len(parts) > 2 else f"Исполнитель {exec_id}"
     db.set_user_role(exec_id, "executor", name)
-    await message.answer(f"Пользователь <b>{exec_id}</b> ({name}) назначен исполнителем.", parse_mode="HTML")
+    await message.answer(f"✅ Пользователь <b>{exec_id}</b> ({name}) назначен исполнителем.", parse_mode="HTML")
 
 
 @dp.message(Command("ban"))
@@ -207,11 +221,11 @@ async def cmd_ban(message: Message):
     target = parts[1]
     reason = parts[2] if len(parts) > 2 else ""
     if target.isdigit() and int(target) in ADMIN_IDS:
-        await message.answer("Администратора забанить нельзя.")
+        await message.answer("⚠️ Администратора забанить нельзя.")
         return
     rec = db.ban_user(target, message.from_user.id, reason)
     await message.answer(
-        f"Забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
+        f"🚫 Забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
         parse_mode="HTML",
     )
 
@@ -225,14 +239,14 @@ async def cmd_unban(message: Message):
         await message.answer("Использование: <code>/unban &lt;@username|id&gt;</code>", parse_mode="HTML")
         return
     ok = db.unban_user(parts[1])
-    await message.answer("Пользователь разбанен." if ok else "Пользователь в бан-листе не найден.")
+    await message.answer("✅ Пользователь разбанен." if ok else "ℹ️ Пользователь в бан-листе не найден.")
 
 
 @dp.callback_query(F.data.startswith("c:"))
 async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     u = callback.from_user
     if is_blocked(u.id, u.username):
-        await callback.answer("Доступ к боту ограничен.", show_alert=True)
+        await callback.answer("🚫 Доступ к боту ограничен.", show_alert=True)
         return
     parts = callback.data.split(":")
     action = parts[1]
@@ -243,7 +257,10 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.clear()
         await safe_edit_text(
             callback.message,
-            f"<b>ЦС | ЦАРЁВО СЕРВИС</b>\nЧасы работы: <b>{WORK_HOURS}</b>\nГлавное меню:",
+            "✨ <b>ЦС | ЦАРЁВО СЕРВИС</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n"
+            "👇 Главное меню:",
             reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
         )
     elif action == "prices":
@@ -251,8 +268,8 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             callback.message,
             PRICES_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="Заказать услугу", callback_data="c:order")],
-                [InlineKeyboardButton(text="Главное меню", callback_data="c:main")],
+                [InlineKeyboardButton(text="✨ Заказать услугу", callback_data="c:order")],
+                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
             ]),
         )
     elif action == "about":
@@ -260,7 +277,7 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             callback.message,
             ABOUT_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="Главное меню", callback_data="c:main")]
+                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
         )
     elif action == "faq":
@@ -268,24 +285,27 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             callback.message,
             FAQ_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="Главное меню", callback_data="c:main")]
+                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
         )
     elif action == "support":
         await safe_edit_text(
             callback.message,
-            f"<b>Поддержка</b>\nЧасы работы: <b>{WORK_HOURS}</b>\nНапишите вопрос администратору.",
+            "💬 <b>ЦС · Поддержка</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n\n"
+            "Напишите ваш вопрос — мы передадим его администратору.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="Главное меню", callback_data="c:main")]
+                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
         )
     elif action == "order":
-        await safe_edit_text(callback.message, "<b>Выберите услугу:</b>", reply_markup=services_kb())
+        await safe_edit_text(callback.message, "✨ <b>Выберите услугу:</b>", reply_markup=services_kb())
     elif action == "srv":
         srv_key = parts[2]
         await safe_edit_text(
             callback.message,
-            f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите тариф:",
+            f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите подходящий тариф:",
             reply_markup=tariffs_kb(srv_key),
         )
     elif action == "tar":
@@ -301,11 +321,12 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.set_state(OrderStates.client_name)
         await safe_edit_text(
             callback.message,
-            f"Выбрано: <b>{TARIFFS[srv_key]['title']}</b> · {tariff_name} (<b>{price} ₽</b>)\n\nВведите ваше <b>имя</b>:",
+            f"Выбрано: <b>{TARIFFS[srv_key]['title']}</b> · {tariff_name} (<b>{price} ₽</b>)\n\n"
+            "👤 Введите ваше <b>имя</b>:",
         )
     elif action == "edit":
         await state.set_state(OrderStates.client_name)
-        await safe_edit_text(callback.message, "Введите ваше <b>имя</b>:")
+        await safe_edit_text(callback.message, "✏️ Исправим данные. Введите ваше <b>имя</b>:")
     elif action == "confirm":
         data = await state.get_data()
         if not data.get("phone") or not data.get("address"):
@@ -315,10 +336,10 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.clear()
         await safe_edit_text(
             callback.message,
-            f"Заказ <b>{order['order_code']}</b> создан!\n\n{format_order(order)}",
+            f"🎉 Заказ <b>{order['order_code']}</b> успешно создан!\n\n{format_order(order)}",
             reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
         )
-        await notify_admins(bot=callback.bot, text=f"<b>Новый заказ!</b>\n\n{format_order(order)}")
+        await notify_admins(bot=callback.bot, text=f"🆕 <b>Новый заказ!</b>\n\n{format_order(order)}")
     await callback.answer()
 
 
@@ -328,16 +349,31 @@ async def step_name(message: Message, state: FSMContext):
         return
     name = (message.text or "").strip()
     if len(name) < 2:
-        await message.answer("Введите корректное имя:")
+        await message.answer("Имя обязательно. Введите корректное имя:")
         return
     await state.update_data(client_name=name)
     data = await state.get_data()
     if data["service_key"] == "dog":
         await state.set_state(OrderStates.dog_name)
-        await message.answer("Введите <b>кличку собаки</b>:", parse_mode="HTML")
+        await message.answer("🐾 Введите <b>кличку собаки</b>:", parse_mode="HTML")
+    elif data["service_key"] == "snow":
+        await state.set_state(OrderStates.address)
+        await message.answer(
+            "🚗 Укажите <b>местонахождение автомобиля</b> (корпус, парковка, ориентиры):",
+            parse_mode="HTML",
+        )
+    elif data["service_key"] == "plot_snow":
+        await state.set_state(OrderStates.address)
+        await message.answer(
+            "❄️ Укажите <b>адрес участка</b> (улица, дом/участок, ориентиры):",
+            parse_mode="HTML",
+        )
     else:
         await state.set_state(OrderStates.address)
-        await message.answer("Укажите <b>адрес или местонахождение</b>:", parse_mode="HTML")
+        await message.answer(
+            "📍 Укажите <b>адрес</b> (корпус, подъезд, этаж, квартира):",
+            parse_mode="HTML",
+        )
 
 
 @dp.message(OrderStates.dog_name)
@@ -346,11 +382,11 @@ async def step_dog_name(message: Message, state: FSMContext):
         return
     dog_name = (message.text or "").strip()
     if not dog_name:
-        await message.answer("Введите кличку собаки:")
+        await message.answer("Кличка обязательна. Введите кличку собаки:")
         return
     await state.update_data(dog_name=dog_name)
     await state.set_state(OrderStates.address)
-    await message.answer("Укажите <b>адрес</b>:", parse_mode="HTML")
+    await message.answer("📍 Укажите <b>адрес</b>:", parse_mode="HTML")
 
 
 @dp.message(OrderStates.address)
@@ -359,11 +395,14 @@ async def step_address(message: Message, state: FSMContext):
         return
     addr = (message.text or "").strip()
     if len(addr) < 3:
-        await message.answer("Введите адрес:")
+        await message.answer("Адрес обязателен. Введите адрес или местонахождение:")
         return
     await state.update_data(address=addr)
     await state.set_state(OrderStates.desired_time)
-    await message.answer(f"Укажите <b>желаемое время</b> ({WORK_HOURS}):", parse_mode="HTML")
+    await message.answer(
+        f"🕒 Укажите <b>желаемое время</b> выполнения (рабочее время: <b>{WORK_HOURS}</b>):",
+        parse_mode="HTML",
+    )
 
 
 @dp.message(OrderStates.desired_time)
@@ -372,11 +411,20 @@ async def step_time(message: Message, state: FSMContext):
         return
     t = (message.text or "").strip()
     if not t:
-        await message.answer(f"Укажите время ({WORK_HOURS}):")
+        await message.answer(f"Укажите желаемое время (в пределах {WORK_HOURS}):")
         return
     await state.update_data(desired_time=t)
     await state.set_state(OrderStates.comment)
-    await message.answer("Добавьте <b>комментарий</b> (или «-»):", parse_mode="HTML")
+    data = await state.get_data()
+    if data["service_key"] == "dog":
+        prompt = "📝 Укажите <b>особенности и инструкции по собаке</b> (или «-»):"
+    elif data["service_key"] == "snow":
+        prompt = "📝 Укажите <b>марку, госномер и детали откапывания</b> (или «-»):"
+    elif data["service_key"] == "plot_snow":
+        prompt = "📝 Укажите <b>размер участка, куда сгребать снег и прочие детали</b> (или «-»):"
+    else:
+        prompt = "📝 Добавьте <b>дополнительный комментарий</b> (или «-»):"
+    await message.answer(prompt, parse_mode="HTML")
 
 
 @dp.message(OrderStates.comment)
@@ -390,19 +438,25 @@ async def step_comment(message: Message, state: FSMContext):
         comment = f"Кличка: {data['dog_name']}" + (f"; {comment}" if comment else "")
     await state.update_data(comment=comment)
     await state.set_state(OrderStates.phone)
-    await message.answer("Поделитесь номером телефона:", reply_markup=phone_request_kb())
+    await message.answer(
+        "📱 Поделитесь номером телефона через кнопку ниже:",
+        reply_markup=phone_request_kb(),
+    )
 
 
 @dp.message(OrderStates.phone)
 async def step_phone(message: Message, state: FSMContext):
     if is_blocked(message.from_user.id, message.from_user.username):
         return
-    if message.text == "Отменить оформление":
+    if message.text == "❌ Отменить оформление":
         await state.clear()
         await message.answer("Оформление отменено.", reply_markup=ReplyKeyboardRemove())
         return
     if not message.contact or not message.contact.phone_number:
-        await message.answer("Нажмите кнопку отправки телефона.", reply_markup=phone_request_kb())
+        await message.answer(
+            "Пожалуйста, нажмите кнопку «📱 Поделиться номером телефона».",
+            reply_markup=phone_request_kb(),
+        )
         return
     phone = message.contact.phone_number
     db.upsert_user(
@@ -416,16 +470,17 @@ async def step_phone(message: Message, state: FSMContext):
     await state.set_state(OrderStates.confirm)
     data = await state.get_data()
     summary = (
-        "<b>Проверьте заказ:</b>\n"
-        f"Услуга: {data['service_type']} — {data['tariff_name']}\n"
-        f"Стоимость: <b>{data['price']} ₽</b>\n"
-        f"Имя: {data['client_name']}\n"
-        f"Телефон: {phone}\n"
-        f"Адрес: {data['address']}\n"
-        f"Время: {data['desired_time']}\n"
-        f"Комментарий: {data.get('comment') or '—'}"
+        "📋 <b>Проверьте заказ перед отправкой:</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🔹 <b>Услуга:</b> {data['service_type']} — {data['tariff_name']}\n"
+        f"💰 <b>Стоимость:</b> <b>{data['price']} ₽</b>\n"
+        f"👤 <b>Имя:</b> {data['client_name']}\n"
+        f"📱 <b>Телефон:</b> {phone}\n"
+        f"📍 <b>Адрес:</b> {data['address']}\n"
+        f"🕒 <b>Время:</b> {data['desired_time']}\n"
+        f"📝 <b>Комментарий:</b> {data.get('comment') or '—'}"
     )
-    await message.answer("Данные получены.", reply_markup=ReplyKeyboardRemove())
+    await message.answer("✅ Данные получены.", reply_markup=ReplyKeyboardRemove())
     await message.answer(summary, reply_markup=confirm_order_kb(), parse_mode="HTML")
 
 
@@ -435,7 +490,7 @@ async def admin_set_order_cd_input(message: Message, state: FSMContext):
         return
     raw = (message.text or "").strip()
     if not raw.isdigit() or int(raw) <= 0:
-        await message.answer("Введите целое число минут больше 0 (например, <code>15</code>):", parse_mode="HTML")
+        await message.answer("⚠️ Введите целое число минут больше 0 (например, <code>15</code>):", parse_mode="HTML")
         return
     minutes = int(raw)
     data = await state.get_data()
@@ -443,10 +498,10 @@ async def admin_set_order_cd_input(message: Message, state: FSMContext):
     order = db.set_order_cooldown(oid, minutes * 60, reset_executor=False)
     await state.clear()
     if not order:
-        await message.answer("Заказ не найден.")
+        await message.answer("❌ Заказ не найден.")
         return
     await message.answer(
-        f"На заказ <b>{order['order_code']}</b> накинут КД: <b>{minutes} мин</b>.\n\n{format_order(order)}",
+        f"⏱ На заказ <b>{order['order_code']}</b> накинут КД: <b>{minutes} мин</b>.\n\n{format_order(order)}",
         reply_markup=admin_order_actions_kb(oid, has_cooldown=True),
         parse_mode="HTML",
     )
@@ -464,12 +519,12 @@ async def admin_ban_input(message: Message, state: FSMContext):
         await message.answer("Укажите <code>@username</code> или <code>telegram_id</code>:", parse_mode="HTML")
         return
     if target.isdigit() and int(target) in ADMIN_IDS:
-        await message.answer("Администратора забанить нельзя.")
+        await message.answer("⚠️ Администратора забанить нельзя.")
         return
     rec = db.ban_user(target, message.from_user.id, reason)
     await state.clear()
     await message.answer(
-        f"Пользователь забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
+        f"🚫 Пользователь забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
         reply_markup=admin_home_kb(),
         parse_mode="HTML",
     )
@@ -483,7 +538,7 @@ async def admin_unban_input(message: Message, state: FSMContext):
     ok = db.unban_user(target)
     await state.clear()
     await message.answer(
-        "Пользователь разбанен." if ok else "Пользователь в бан-листе не найден.",
+        "✅ Пользователь разбанен." if ok else "ℹ️ Пользователь в бан-листе не найден.",
         reply_markup=admin_home_kb(),
     )
 
@@ -498,7 +553,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
 
     if action == "home":
         await state.clear()
-        await safe_edit_text(callback.message, "<b>Панель администратора</b>", reply_markup=admin_home_kb())
+        await safe_edit_text(callback.message, "🛠 <b>ЦС · Панель администратора</b>", reply_markup=admin_home_kb())
     elif action == "orders":
         mode = parts[2]
         if mode == "new":
@@ -508,14 +563,19 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         else:
             orders = db.list_orders(["Выполнен", "Отменён"])
         if not orders:
-            await safe_edit_text(callback.message, "Заказов пока нет.", reply_markup=admin_home_kb(), parse_mode=None)
+            await safe_edit_text(callback.message, "📭 Заказов пока нет.", reply_markup=admin_home_kb(), parse_mode=None)
         else:
             rows = [
-                [InlineKeyboardButton(text=f"{o['order_code']} · {o['price']} ₽ · {o['status']}", callback_data=f"a:view:{o['id']}")]
+                [
+                    InlineKeyboardButton(
+                        text=f"{STATUS_EMOJI.get(o['status'], '📌')} {o['order_code']} · {o['price']} ₽ · {o['status']}",
+                        callback_data=f"a:view:{o['id']}",
+                    )
+                ]
                 for o in orders[:10]
             ]
-            rows.append([InlineKeyboardButton(text="Назад", callback_data="a:home")])
-            await safe_edit_text(callback.message, "<b>Список заказов</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")])
+            await safe_edit_text(callback.message, "<b>📋 Список заказов</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     elif action == "view":
         oid = int(parts[2])
         o = db.get_order(oid)
@@ -530,8 +590,8 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.update_data(cd_order_id=oid)
         await safe_edit_text(
             callback.message,
-            f"Введите количество минут КД для заказа <b>#{oid}</b> (например, <code>15</code>):",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data=f"a:view:{oid}")]]),
+            f"⏱ Введите количество минут КД для заказа <b>#{oid}</b> (например, <code>15</code>):",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data=f"a:view:{oid}")]]),
         )
     elif action == "cd_clear":
         oid = int(parts[2])
@@ -542,22 +602,22 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.set_state(AdminStates.ban_target)
         await safe_edit_text(
             callback.message,
-            "Введите <code>@username</code> или <code>telegram_id</code> для бана (можно через пробел указать причину):",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data="a:home")]]),
+            "🚫 Введите <code>@username</code> или <code>telegram_id</code> для бана (можно через пробел указать причину):",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="a:home")]]),
         )
     elif action == "unban_prompt":
         await state.set_state(AdminStates.unban_target)
         await safe_edit_text(
             callback.message,
-            "Введите <code>@username</code> или <code>telegram_id</code> для разбана:",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data="a:home")]]),
+            "✅ Введите <code>@username</code> или <code>telegram_id</code> для разбана:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="a:home")]]),
         )
     elif action == "ban_list":
         banned = db.list_banned_users(limit=20)
         if not banned:
-            text = "<b>Бан-лист пуст.</b>"
+            text = "📋 <b>Бан-лист пуст.</b>"
         else:
-            lines = ["<b>Забаненные пользователи:</b>"]
+            lines = ["📋 <b>Забаненные пользователи:</b>", "━━━━━━━━━━━━━━━━━━"]
             for b in banned:
                 uname = f"@{b['username']}" if b.get("username") else "без username"
                 reason = f" — {b['reason']}" if b.get("reason") else ""
@@ -566,35 +626,39 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         await safe_edit_text(
             callback.message,
             text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="a:home")]]),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")]]),
         )
     elif action == "assign_list":
         oid = int(parts[2])
         cd_left = get_cooldown_left(oid)
         if cd_left > 0:
-            await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
+            await callback.answer(f"⏱ На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
             return
         executors = db.list_executors()
         if not executors:
             await callback.answer("Нет исполнителей. Добавьте через /set_executor", show_alert=True)
             return
         rows = [
-            [InlineKeyboardButton(text=f"{e['full_name']} ({e['tg_id']})", callback_data=f"a:assign:{oid}:{e['tg_id']}")]
+            [InlineKeyboardButton(text=f"👷 {e['full_name']} ({e['tg_id']})", callback_data=f"a:assign:{oid}:{e['tg_id']}")]
             for e in executors
         ]
-        rows.append([InlineKeyboardButton(text="Назад", callback_data=f"a:view:{oid}")])
+        rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"a:view:{oid}")])
         await safe_edit_text(callback.message, "Выберите исполнителя:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode=None)
     elif action == "assign":
         oid, exec_id = int(parts[2]), int(parts[3])
         cd_left = get_cooldown_left(oid)
         if cd_left > 0:
-            await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
+            await callback.answer(f"⏱ На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
             return
         order = db.assign_executor(oid, exec_id)
         if order:
             await notify_client_status(callback.bot, order, "назначен исполнитель.")
             try:
-                await callback.bot.send_message(exec_id, f"<b>Назначен новый заказ</b>\n\n{format_order(order)}", parse_mode="HTML")
+                await callback.bot.send_message(
+                    exec_id,
+                    f"🆕 <b>Назначен новый заказ</b>\n\n{format_order(order)}",
+                    parse_mode="HTML",
+                )
             except Exception:
                 logging.exception("Failed to notify executor %s", exec_id)
             await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=False))
@@ -603,28 +667,37 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         if status == "Новый":
             cd_left = get_cooldown_left(oid)
             if cd_left > 0:
-                await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
+                await callback.answer(f"⏱ На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
                 return
         order = db.update_order_status(oid, status)
         if order:
-            await notify_client_status(callback.bot, order, f"статус: {status}.")
+            await notify_client_status(callback.bot, order, f"статус изменён на «{status}».")
+            if order["executor_id"] and status == "Отменён":
+                try:
+                    await callback.bot.send_message(
+                        order["executor_id"],
+                        f"❌ Заказ {order['order_code']} отменён администратором.",
+                    )
+                except Exception:
+                    pass
             has_cd = get_cooldown_left(oid) > 0
             await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=has_cd))
     elif action == "stats":
         s = db.get_stats()
         text = (
-            "<b>Статистика и финансы</b>\n\n"
-            f"Всего заказов: <b>{s['total_orders']}</b>\n"
-            f"Выполнено: <b>{s['done_orders']}</b>\n"
-            f"Отменено: <b>{s['canceled_orders']}</b>\n"
-            f"Выручка (выполненные): <b>{s['revenue']} ₽</b>\n"
-            f"Доход компании (35%): <b>{s['company_income']} ₽</b>\n"
-            f"Заработок исполнителей (65%): <b>{s['executors_income']} ₽</b>"
+            "📊 <b>ЦС · Статистика и финансы</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"📦 Всего заказов: <b>{s['total_orders']}</b>\n"
+            f"🏁 Выполнено: <b>{s['done_orders']}</b>\n"
+            f"❌ Отменено: <b>{s['canceled_orders']}</b>\n\n"
+            f"💰 Выручка (выполненные): <b>{s['revenue']} ₽</b>\n"
+            f"🏢 Доход компании (35%): <b>{s['company_income']} ₽</b>\n"
+            f"👷 Заработок исполнителей (65%): <b>{s['executors_income']} ₽</b>"
         )
         await safe_edit_text(
             callback.message,
             text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="a:home")]]),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")]]),
         )
     await callback.answer()
 
@@ -633,25 +706,30 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
 async def executor_callbacks(callback: CallbackQuery):
     u = callback.from_user
     if is_blocked(u.id, u.username):
-        await callback.answer("Доступ к боту ограничен.", show_alert=True)
+        await callback.answer("🚫 Доступ к боту ограничен.", show_alert=True)
         return
     uid = u.id
     parts = callback.data.split(":")
     action = parts[1]
 
     if action == "home":
-        await safe_edit_text(callback.message, "<b>Кабинет исполнителя</b>", reply_markup=executor_home_kb())
+        await safe_edit_text(callback.message, "🧰 <b>ЦС · Кабинет исполнителя</b>", reply_markup=executor_home_kb())
     elif action == "orders":
         orders = db.list_orders(executor_id=uid, limit=15)
         if not orders:
-            await safe_edit_text(callback.message, "Назначенных заказов пока нет.", reply_markup=executor_home_kb(), parse_mode=None)
+            await safe_edit_text(callback.message, "📭 Назначенных заказов пока нет.", reply_markup=executor_home_kb(), parse_mode=None)
         else:
             rows = [
-                [InlineKeyboardButton(text=f"{o['order_code']} · {o['executor_share']} ₽", callback_data=f"e:view:{o['id']}")]
+                [
+                    InlineKeyboardButton(
+                        text=f"{STATUS_EMOJI.get(o['status'], '📌')} {o['order_code']} · {o['executor_share']} ₽",
+                        callback_data=f"e:view:{o['id']}",
+                    )
+                ]
                 for o in orders
             ]
-            rows.append([InlineKeyboardButton(text="Назад", callback_data="e:home")])
-            await safe_edit_text(callback.message, "<b>Мои заказы</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="e:home")])
+            await safe_edit_text(callback.message, "<b>📋 Мои заказы</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
     elif action == "view":
         oid = int(parts[2])
         o = db.get_order(oid)
@@ -667,13 +745,16 @@ async def executor_callbacks(callback: CallbackQuery):
             return
         if action == "acc":
             order = db.update_order_status(oid, "Принят")
-            await notify_admins(callback.bot, f"Исполнитель {uid} принял заказ {order['order_code']}.")
+            await notify_admins(callback.bot, f"✅ Исполнитель {uid} принял заказ {order['order_code']}.")
         elif action == "dec":
             order = decline_order_with_cooldown(oid)
-            await notify_admins(callback.bot, f"Исполнитель {uid} отклонил заказ {order['order_code']}. КД: 10 мин.")
+            await notify_admins(
+                callback.bot,
+                f"↩️ Исполнитель {uid} отклонил заказ {order['order_code']}. КД: 10 мин.",
+            )
             await safe_edit_text(
                 callback.message,
-                f"Заказ <b>{order['order_code']}</b> отклонён. Повторное назначение через 10 мин.",
+                f"↩️ Заказ <b>{order['order_code']}</b> отклонён. Повторное назначение доступно через 10 мин.",
                 reply_markup=executor_home_kb(),
             )
             await callback.answer()
@@ -684,20 +765,25 @@ async def executor_callbacks(callback: CallbackQuery):
         else:
             order = db.update_order_status(oid, "Выполнен")
             await notify_client_status(callback.bot, order, "заказ выполнен.")
+            await notify_admins(
+                callback.bot,
+                f"🏁 Заказ {order['order_code']} выполнен (доля исполнителя: {order['executor_share']} ₽).",
+            )
         await safe_edit_text(callback.message, format_order(order), reply_markup=executor_order_kb(oid, order["status"]))
     elif action == "stats":
         s = db.get_stats(executor_id=uid)
         text = (
-            "<b>Мой заработок</b>\n\n"
-            f"Назначено: <b>{s['total_orders']}</b>\n"
-            f"Выполнено: <b>{s['done_orders']}</b>\n"
-            f"Отменено: <b>{s['canceled_orders']}</b>\n"
-            f"Заработок (65%): <b>{s['my_income']} ₽</b>"
+            "💵 <b>Мой заработок и история</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            f"📦 Всего назначено: <b>{s['total_orders']}</b>\n"
+            f"🏁 Выполнено: <b>{s['done_orders']}</b>\n"
+            f"❌ Отменено: <b>{s['canceled_orders']}</b>\n"
+            f"💰 Мой заработок (65%): <b>{s['my_income']} ₽</b>"
         )
         await safe_edit_text(
             callback.message,
             text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="e:home")]]),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="e:home")]]),
         )
     await callback.answer()
 
