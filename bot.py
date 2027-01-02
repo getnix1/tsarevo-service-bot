@@ -35,7 +35,7 @@ ADMIN_IDS = config.ADMIN_IDS
 BOT_TOKEN = config.BOT_TOKEN
 TARIFFS = config.TARIFFS
 WORK_HOURS = config.WORK_HOURS
-DECLINE_COOLDOWN_SECONDS = getattr(config, "DECLINE_COOLDOWN_SECONDS", 600)
+ORDER_COOLDOWN_SECONDS = getattr(config, "DECLINE_COOLDOWN_SECONDS", 600)
 
 
 class OrderStates(StatesGroup):
@@ -50,6 +50,7 @@ class OrderStates(StatesGroup):
 
 class AdminStates(StatesGroup):
     order_cooldown_minutes = State()
+    client_cooldown_minutes = State()
     ban_target = State()
     unban_target = State()
 
@@ -128,15 +129,35 @@ def get_cooldown_left(order_id: int) -> int:
     return int(db.get_order_cooldown_left(order_id))
 
 
+def get_client_cd_left(uid: int) -> int:
+    return int(db.get_user_order_cooldown_left(uid, ADMIN_IDS))
+
+
 def decline_order_with_cooldown(order_id: int) -> dict:
-    order = db.set_order_cooldown(order_id, DECLINE_COOLDOWN_SECONDS, reset_executor=True)
+    order = db.set_order_cooldown(order_id, ORDER_COOLDOWN_SECONDS, reset_executor=True)
     return order or db.update_order_status(order_id, "Новый")
+
+
+def build_admin_order_kb(order: dict) -> InlineKeyboardMarkup:
+    oid = int(order["id"])
+    client_id = int(order["client_id"])
+    return admin_order_actions_kb(
+        oid,
+        has_cooldown=get_cooldown_left(oid) > 0,
+        has_client_cooldown=get_client_cd_left(client_id) > 0,
+    )
 
 
 def format_order(o: dict) -> str:
     st_emoji = STATUS_EMOJI.get(o["status"], "📌")
     cd_left = get_cooldown_left(int(o["id"]))
-    cd_line = f"⏱ <b>КД на заказе:</b> <b>{format_cd(cd_left)}</b>\n" if cd_left > 0 else ""
+    ccd_left = get_client_cd_left(int(o["client_id"]))
+    cd_lines = []
+    if cd_left > 0:
+        cd_lines.append(f"⏱ <b>КД заказа:</b> <b>{format_cd(cd_left)}</b>")
+    if ccd_left > 0:
+        cd_lines.append(f"⏳ <b>КД клиента на новые заказы:</b> <b>{format_cd(ccd_left)}</b>")
+    cd_block = ("\n".join(cd_lines) + "\n") if cd_lines else ""
     return (
         f"🧾 <b>Заказ {o['order_code']}</b> · {st_emoji} <code>{o['status']}</code>\n"
         "━━━━━━━━━━━━━━━━━━\n"
@@ -147,7 +168,7 @@ def format_order(o: dict) -> str:
         f"🕒 <b>Время:</b> {o['desired_time']}\n"
         f"📝 <b>Комментарий:</b> {o['comment'] or '—'}\n"
         f"👷 <b>Исполнитель ID:</b> {o['executor_id'] or 'не назначен'}\n"
-        f"{cd_line}"
+        f"{cd_block}"
     )
 
 
@@ -300,8 +321,22 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             ]),
         )
     elif action == "order":
+        cd_left = get_client_cd_left(uid)
+        if cd_left > 0:
+            await callback.answer(
+                f"⏳ Вы уже создали заказ. Следующий можно оформить через {format_cd(cd_left)}.",
+                show_alert=True,
+            )
+            return
         await safe_edit_text(callback.message, "✨ <b>Выберите услугу:</b>", reply_markup=services_kb())
     elif action == "srv":
+        cd_left = get_client_cd_left(uid)
+        if cd_left > 0:
+            await callback.answer(
+                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
+                show_alert=True,
+            )
+            return
         srv_key = parts[2]
         await safe_edit_text(
             callback.message,
@@ -309,6 +344,13 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             reply_markup=tariffs_kb(srv_key),
         )
     elif action == "tar":
+        cd_left = get_client_cd_left(uid)
+        if cd_left > 0:
+            await callback.answer(
+                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
+                show_alert=True,
+            )
+            return
         srv_key, idx = parts[2], int(parts[3])
         tariff_name, price = TARIFFS[srv_key]["options"][idx]
         await state.update_data(
@@ -328,11 +370,19 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         await state.set_state(OrderStates.client_name)
         await safe_edit_text(callback.message, "✏️ Исправим данные. Введите ваше <b>имя</b>:")
     elif action == "confirm":
+        cd_left = get_client_cd_left(uid)
+        if cd_left > 0:
+            await callback.answer(
+                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
+                show_alert=True,
+            )
+            return
         data = await state.get_data()
         if not data.get("phone") or not data.get("address"):
             await callback.answer("Не заполнены обязательные поля", show_alert=True)
             return
-        order = db.create_order(data)
+        cd_sec = 0 if uid in ADMIN_IDS else ORDER_COOLDOWN_SECONDS
+        order = db.create_order(data, cooldown_seconds=cd_sec)
         await state.clear()
         await safe_edit_text(
             callback.message,
@@ -502,7 +552,32 @@ async def admin_set_order_cd_input(message: Message, state: FSMContext):
         return
     await message.answer(
         f"⏱ На заказ <b>{order['order_code']}</b> накинут КД: <b>{minutes} мин</b>.\n\n{format_order(order)}",
-        reply_markup=admin_order_actions_kb(oid, has_cooldown=True),
+        reply_markup=build_admin_order_kb(order),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(AdminStates.client_cooldown_minutes)
+async def admin_set_client_cd_input(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit() or int(raw) <= 0:
+        await message.answer("⚠️ Введите целое число минут больше 0 (например, <code>30</code>):", parse_mode="HTML")
+        return
+    minutes = int(raw)
+    data = await state.get_data()
+    oid = int(data["ccd_order_id"])
+    order = db.get_order(oid)
+    await state.clear()
+    if not order:
+        await message.answer("❌ Заказ не найден.")
+        return
+    client_id = int(order["client_id"])
+    db.set_user_order_cooldown(client_id, minutes * 60)
+    await message.answer(
+        f"⏳ Клиенту <code>{client_id}</code> накинут КД на новые заказы: <b>{minutes} мин</b>.\n\n{format_order(order)}",
+        reply_markup=build_admin_order_kb(order),
         parse_mode="HTML",
     )
 
@@ -582,8 +657,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         if not o:
             await callback.answer("Заказ не найден", show_alert=True)
             return
-        has_cd = get_cooldown_left(oid) > 0
-        await safe_edit_text(callback.message, format_order(o), reply_markup=admin_order_actions_kb(oid, has_cooldown=has_cd))
+        await safe_edit_text(callback.message, format_order(o), reply_markup=build_admin_order_kb(o))
     elif action == "cd_prompt":
         oid = int(parts[2])
         await state.set_state(AdminStates.order_cooldown_minutes)
@@ -597,7 +671,26 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
         oid = int(parts[2])
         order = db.clear_order_cooldown(oid)
         if order:
-            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=False))
+            await safe_edit_text(callback.message, format_order(order), reply_markup=build_admin_order_kb(order))
+    elif action == "ccd_prompt":
+        oid = int(parts[2])
+        order = db.get_order(oid)
+        if not order:
+            await callback.answer("Заказ не найден", show_alert=True)
+            return
+        await state.set_state(AdminStates.client_cooldown_minutes)
+        await state.update_data(ccd_order_id=oid)
+        await safe_edit_text(
+            callback.message,
+            f"⏳ Введите количество минут КД на новые заказы для клиента <code>{order['client_id']}</code>:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data=f"a:view:{oid}")]]),
+        )
+    elif action == "ccd_clear":
+        oid = int(parts[2])
+        order = db.get_order(oid)
+        if order:
+            db.clear_user_order_cooldown(int(order["client_id"]))
+            await safe_edit_text(callback.message, format_order(order), reply_markup=build_admin_order_kb(order))
     elif action == "ban_prompt":
         await state.set_state(AdminStates.ban_target)
         await safe_edit_text(
@@ -661,7 +754,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
                 )
             except Exception:
                 logging.exception("Failed to notify executor %s", exec_id)
-            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=False))
+            await safe_edit_text(callback.message, format_order(order), reply_markup=build_admin_order_kb(order))
     elif action == "st":
         oid, status = int(parts[2]), parts[3]
         if status == "Новый":
@@ -680,8 +773,7 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
                     )
                 except Exception:
                     pass
-            has_cd = get_cooldown_left(oid) > 0
-            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=has_cd))
+            await safe_edit_text(callback.message, format_order(order), reply_markup=build_admin_order_kb(order))
     elif action == "stats":
         s = db.get_stats()
         text = (
