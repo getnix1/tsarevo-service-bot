@@ -1,7 +1,7 @@
 import sqlite3
 import time
 from typing import Any
-from config import COMPANY_SHARE, DB_PATH, EXECUTOR_SHARE, INITIAL_EXECUTORS
+from config import COMPANY_SHARE, DB_PATH, DECLINE_COOLDOWN_SECONDS, EXECUTOR_SHARE, INITIAL_EXECUTORS
 
 
 def get_conn() -> sqlite3.Connection:
@@ -22,6 +22,7 @@ def init_db() -> None:
                 full_name TEXT,
                 phone TEXT,
                 role TEXT NOT NULL DEFAULT 'client',
+                order_cooldown_until INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -57,8 +58,12 @@ def init_db() -> None:
             );
             """
         )
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
-        if "declined_until" not in cols:
+        user_cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "order_cooldown_until" not in user_cols:
+            conn.execute("ALTER TABLE users ADD COLUMN order_cooldown_until INTEGER NOT NULL DEFAULT 0")
+
+        order_cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+        if "declined_until" not in order_cols:
             conn.execute("ALTER TABLE orders ADD COLUMN declined_until INTEGER NOT NULL DEFAULT 0")
 
         for exec_id, name in INITIAL_EXECUTORS:
@@ -121,6 +126,33 @@ def set_user_role(tg_id: int, role: str, full_name: str | None = None) -> None:
         )
 
 
+def set_user_order_cooldown(tg_id: int, seconds: int) -> None:
+    until = int(time.time()) + max(0, int(seconds)) if seconds > 0 else 0
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO users (tg_id, full_name, role, order_cooldown_until)
+            VALUES (?, ?, 'client', ?)
+            ON CONFLICT(tg_id) DO UPDATE SET order_cooldown_until=excluded.order_cooldown_until
+            """,
+            (tg_id, f"User {tg_id}", until),
+        )
+
+
+def clear_user_order_cooldown(tg_id: int) -> None:
+    set_user_order_cooldown(tg_id, 0)
+
+
+def get_user_order_cooldown_left(tg_id: int, admin_ids: set[int] | None = None) -> int:
+    if admin_ids and tg_id in admin_ids:
+        return 0
+    with get_conn() as conn:
+        row = conn.execute("SELECT order_cooldown_until FROM users WHERE tg_id = ?", (tg_id,)).fetchone()
+    if not row:
+        return 0
+    return max(0, int(row["order_cooldown_until"] or 0) - int(time.time()))
+
+
 def find_user_by_target(target: str) -> dict[str, Any] | None:
     raw = target.strip()
     if not raw:
@@ -159,7 +191,7 @@ def ban_user(target: str, banned_by: int, reason: str = "") -> dict[str, Any]:
     found = find_user_by_target(raw)
     if raw.isdigit():
         tg_id = int(raw)
-        username = (found.get("username") if found else None)
+        username = found.get("username") if found else None
     else:
         username = raw.lstrip("@").lower()
         tg_id = int(found["tg_id"]) if found and found.get("tg_id") else -abs(hash(username) % 10**9)
@@ -212,8 +244,9 @@ def list_executors() -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
-def create_order(data: dict[str, Any]) -> dict[str, Any]:
+def create_order(data: dict[str, Any], cooldown_seconds: int = DECLINE_COOLDOWN_SECONDS) -> dict[str, Any]:
     price = int(data["price"])
+    client_id = int(data["client_id"])
     company_share = round(price * COMPANY_SHARE, 2)
     executor_share = round(price * EXECUTOR_SHARE, 2)
 
@@ -226,7 +259,7 @@ def create_order(data: dict[str, Any]) -> dict[str, Any]:
             ) VALUES ('TEMP', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Новый')
             """,
             (
-                data["client_id"],
+                client_id,
                 data["client_name"],
                 data["phone"],
                 data["service_type"],
@@ -242,6 +275,17 @@ def create_order(data: dict[str, Any]) -> dict[str, Any]:
         order_id = cur.lastrowid
         order_code = f"ЦС-{order_id:06d}"
         conn.execute("UPDATE orders SET order_code = ? WHERE id = ?", (order_code, order_id))
+        if cooldown_seconds > 0:
+            until = int(time.time()) + int(cooldown_seconds)
+            conn.execute(
+                """
+                INSERT INTO users (tg_id, full_name, role, order_cooldown_until)
+                VALUES (?, ?, 'client', ?)
+                ON CONFLICT(tg_id) DO UPDATE SET
+                    order_cooldown_until = MAX(users.order_cooldown_until, excluded.order_cooldown_until)
+                """,
+                (client_id, data["client_name"], until),
+            )
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
         return dict(row)
 
@@ -313,8 +357,7 @@ def get_order_cooldown_left(order_id: int) -> int:
     order = get_order(order_id)
     if not order:
         return 0
-    left = int(order.get("declined_until") or 0) - int(time.time())
-    return max(0, left)
+    return max(0, int(order.get("declined_until") or 0) - int(time.time()))
 
 
 def assign_executor(order_id: int, executor_id: int) -> dict[str, Any] | None:
