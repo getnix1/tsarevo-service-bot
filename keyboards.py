@@ -26,6 +26,15 @@ def client_main_kb(is_admin: bool = False, is_executor: bool = False) -> InlineK
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def support_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✉️ Написать в поддержку", callback_data="c:ticket_new")],
+            [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
+        ]
+    )
+
+
 def services_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -79,6 +88,10 @@ def admin_home_kb() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="⏳ Текущие заказы", callback_data="a:orders:active")],
             [InlineKeyboardButton(text="📜 История заказов", callback_data="a:orders:history")],
             [
+                InlineKeyboardButton(text="💬 Открытые тикеты", callback_data="a:tickets:open"),
+                InlineKeyboardButton(text="📁 Закрытые тикеты", callback_data="a:tickets:closed"),
+            ],
+            [
                 InlineKeyboardButton(text="🚫 Забанить", callback_data="a:ban_prompt"),
                 InlineKeyboardButton(text="✅ Разбанить", callback_data="a:unban_prompt"),
             ],
@@ -87,6 +100,21 @@ def admin_home_kb() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="📊 Статистика", callback_data="a:stats"),
             ],
             [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
+        ]
+    )
+
+
+def admin_ticket_actions_kb(ticket_id: int, status: str) -> InlineKeyboardMarkup:
+    toggle_btn = (
+        InlineKeyboardButton(text="🔒 Закрыть тикет", callback_data=f"a:tk_close:{ticket_id}")
+        if status == "Открыт"
+        else InlineKeyboardButton(text="🔓 Открыть тикет", callback_data=f"a:tk_open:{ticket_id}")
+    )
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✉️ Ответить клиенту", callback_data=f"a:tk_reply:{ticket_id}")],
+            [toggle_btn],
+            [InlineKeyboardButton(text="⬅️ К списку тикетов", callback_data="a:tickets:open")],
         ]
     )
 
