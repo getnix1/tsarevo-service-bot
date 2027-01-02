@@ -9,31 +9,31 @@ from config import TARIFFS
 
 def client_main_kb(is_admin: bool = False, is_executor: bool = False) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(text="✨ Заказать услугу", callback_data="c:order")],
+        [InlineKeyboardButton(text="Заказать услугу", callback_data="c:order")],
         [
-            InlineKeyboardButton(text="💰 Наши цены", callback_data="c:prices"),
-            InlineKeyboardButton(text="ℹ️ О сервисе", callback_data="c:about"),
+            InlineKeyboardButton(text="Наши цены", callback_data="c:prices"),
+            InlineKeyboardButton(text="О сервисе", callback_data="c:about"),
         ],
         [
-            InlineKeyboardButton(text="❓ Частые вопросы", callback_data="c:faq"),
-            InlineKeyboardButton(text="💬 Поддержка", callback_data="c:support"),
+            InlineKeyboardButton(text="Частые вопросы", callback_data="c:faq"),
+            InlineKeyboardButton(text="Поддержка", callback_data="c:support"),
         ],
     ]
     if is_executor:
-        rows.append([InlineKeyboardButton(text="🧰 Кабинет исполнителя", callback_data="e:home")])
+        rows.append([InlineKeyboardButton(text="Кабинет исполнителя", callback_data="e:home")])
     if is_admin:
-        rows.append([InlineKeyboardButton(text="🛠 Панель администратора", callback_data="a:home")])
+        rows.append([InlineKeyboardButton(text="Панель администратора", callback_data="a:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def services_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🗑 Вынос мусора · от 50 ₽", callback_data="c:srv:trash")],
-            [InlineKeyboardButton(text="🐕 Выгул собак · от 99 ₽", callback_data="c:srv:dog")],
-            [InlineKeyboardButton(text="🚗 Откапывание авто · 200 ₽", callback_data="c:srv:snow")],
-            [InlineKeyboardButton(text="❄️ Уборка участка · 500 ₽", callback_data="c:srv:plot_snow")],
-            [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
+            [InlineKeyboardButton(text="Вынос мусора · от 50 ₽", callback_data="c:srv:trash")],
+            [InlineKeyboardButton(text="Выгул собак · от 99 ₽", callback_data="c:srv:dog")],
+            [InlineKeyboardButton(text="Откапывание авто · 200 ₽", callback_data="c:srv:snow")],
+            [InlineKeyboardButton(text="Уборка участка · 500 ₽", callback_data="c:srv:plot_snow")],
+            [InlineKeyboardButton(text="Главное меню", callback_data="c:main")],
         ]
     )
 
@@ -41,18 +41,18 @@ def services_kb() -> InlineKeyboardMarkup:
 def tariffs_kb(service_key: str) -> InlineKeyboardMarkup:
     opts = TARIFFS[service_key]["options"]
     rows = [
-        [InlineKeyboardButton(text=f"🔹 {name} — {price} ₽", callback_data=f"c:tar:{service_key}:{idx}")]
+        [InlineKeyboardButton(text=f"{name} — {price} ₽", callback_data=f"c:tar:{service_key}:{idx}")]
         for idx, (name, price) in enumerate(opts)
     ]
-    rows.append([InlineKeyboardButton(text="⬅️ Назад к услугам", callback_data="c:order")])
+    rows.append([InlineKeyboardButton(text="Назад к услугам", callback_data="c:order")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def phone_request_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="📱 Поделиться номером телефона", request_contact=True)],
-            [KeyboardButton(text="❌ Отменить оформление")],
+            [KeyboardButton(text="Поделиться номером телефона", request_contact=True)],
+            [KeyboardButton(text="Отменить оформление")],
         ],
         resize_keyboard=True,
         one_time_keyboard=True,
@@ -62,10 +62,10 @@ def phone_request_kb() -> ReplyKeyboardMarkup:
 def confirm_order_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="✅ Подтвердить заказ", callback_data="c:confirm")],
+            [InlineKeyboardButton(text="Подтвердить заказ", callback_data="c:confirm")],
             [
-                InlineKeyboardButton(text="✏️ Изменить", callback_data="c:edit"),
-                InlineKeyboardButton(text="❌ Отменить", callback_data="c:main"),
+                InlineKeyboardButton(text="Изменить", callback_data="c:edit"),
+                InlineKeyboardButton(text="Отменить", callback_data="c:main"),
             ],
         ]
     )
@@ -74,36 +74,49 @@ def confirm_order_kb() -> InlineKeyboardMarkup:
 def admin_home_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🆕 Новые заказы", callback_data="a:orders:new")],
-            [InlineKeyboardButton(text="⏳ Текущие заказы", callback_data="a:orders:active")],
-            [InlineKeyboardButton(text="📜 История заказов", callback_data="a:orders:history")],
-            [InlineKeyboardButton(text="📊 Статистика и финансы", callback_data="a:stats")],
-            [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
-        ]
-    )
-
-
-def admin_order_actions_kb(order_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="✅ Принять", callback_data=f"a:st:{order_id}:Принят")],
-            [InlineKeyboardButton(text="👤 Назначить исполнителя", callback_data=f"a:assign_list:{order_id}")],
+            [InlineKeyboardButton(text="Новые заказы", callback_data="a:orders:new")],
+            [InlineKeyboardButton(text="Текущие заказы", callback_data="a:orders:active")],
+            [InlineKeyboardButton(text="История заказов", callback_data="a:orders:history")],
             [
-                InlineKeyboardButton(text="🚀 В работу", callback_data=f"a:st:{order_id}:В работе"),
-                InlineKeyboardButton(text="🏁 Выполнен", callback_data=f"a:st:{order_id}:Выполнен"),
+                InlineKeyboardButton(text="Забанить", callback_data="a:ban_prompt"),
+                InlineKeyboardButton(text="Разбанить", callback_data="a:unban_prompt"),
             ],
-            [InlineKeyboardButton(text="❌ Отменить заказ", callback_data=f"a:st:{order_id}:Отменён")],
-            [InlineKeyboardButton(text="⬅️ Назад в админку", callback_data="a:home")],
+            [
+                InlineKeyboardButton(text="Бан-лист", callback_data="a:ban_list"),
+                InlineKeyboardButton(text="Статистика", callback_data="a:stats"),
+            ],
+            [InlineKeyboardButton(text="Главное меню", callback_data="c:main")],
         ]
     )
+
+
+def admin_order_actions_kb(order_id: int, has_cooldown: bool = False) -> InlineKeyboardMarkup:
+    rows = [
+        [InlineKeyboardButton(text="Принять", callback_data=f"a:st:{order_id}:Принят")],
+        [InlineKeyboardButton(text="Назначить исполнителя", callback_data=f"a:assign_list:{order_id}")],
+        [
+            InlineKeyboardButton(text="Накинуть КД (мин)", callback_data=f"a:cd_prompt:{order_id}"),
+        ],
+    ]
+    if has_cooldown:
+        rows.append([InlineKeyboardButton(text="Снять КД с заказа", callback_data=f"a:cd_clear:{order_id}")])
+    rows.extend([
+        [
+            InlineKeyboardButton(text="В работу", callback_data=f"a:st:{order_id}:В работе"),
+            InlineKeyboardButton(text="Выполнен", callback_data=f"a:st:{order_id}:Выполнен"),
+        ],
+        [InlineKeyboardButton(text="Отменить заказ", callback_data=f"a:st:{order_id}:Отменён")],
+        [InlineKeyboardButton(text="Назад в админку", callback_data="a:home")],
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def executor_home_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="📋 Мои заказы", callback_data="e:orders")],
-            [InlineKeyboardButton(text="💵 Мой заработок и история", callback_data="e:stats")],
-            [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
+            [InlineKeyboardButton(text="Мои заказы", callback_data="e:orders")],
+            [InlineKeyboardButton(text="Мой заработок и история", callback_data="e:stats")],
+            [InlineKeyboardButton(text="Главное меню", callback_data="c:main")],
         ]
     )
 
@@ -112,12 +125,12 @@ def executor_order_kb(order_id: int, status: str) -> InlineKeyboardMarkup:
     rows = []
     if status == "Назначен исполнитель":
         rows.append([
-            InlineKeyboardButton(text="✅ Принять", callback_data=f"e:acc:{order_id}"),
-            InlineKeyboardButton(text="↩️ Отклонить", callback_data=f"e:dec:{order_id}"),
+            InlineKeyboardButton(text="Принять", callback_data=f"e:acc:{order_id}"),
+            InlineKeyboardButton(text="Отклонить", callback_data=f"e:dec:{order_id}"),
         ])
     if status in ("Принят", "Назначен исполнитель"):
-        rows.append([InlineKeyboardButton(text="🚀 Начать выполнение", callback_data=f"e:start:{order_id}")])
+        rows.append([InlineKeyboardButton(text="Начать выполнение", callback_data=f"e:start:{order_id}")])
     if status == "В работе":
-        rows.append([InlineKeyboardButton(text="🏁 Завершить работу", callback_data=f"e:done:{order_id}")])
-    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="e:orders")])
+        rows.append([InlineKeyboardButton(text="Завершить работу", callback_data=f"e:done:{order_id}")])
+    rows.append([InlineKeyboardButton(text="Назад", callback_data="e:orders")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
