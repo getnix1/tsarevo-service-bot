@@ -19,12 +19,14 @@ import db
 from keyboards import (
     admin_home_kb,
     admin_order_actions_kb,
+    admin_ticket_actions_kb,
     client_main_kb,
     confirm_order_kb,
     executor_home_kb,
     executor_order_kb,
     phone_request_kb,
     services_kb,
+    support_kb,
     tariffs_kb,
 )
 
@@ -49,11 +51,16 @@ class OrderStates(StatesGroup):
     confirm = State()
 
 
+class SupportStates(StatesGroup):
+    waiting_message = State()
+
+
 class AdminStates(StatesGroup):
     order_cooldown_minutes = State()
     client_cooldown_minutes = State()
     ban_target = State()
     unban_target = State()
+    ticket_reply = State()
 
 
 PRICES_TEXT = (
@@ -177,6 +184,19 @@ def format_order(o: dict) -> str:
         f"📝 <b>Комментарий:</b> {o['comment'] or '—'}\n"
         f"👷 <b>Исполнитель ID:</b> {o['executor_id'] or 'не назначен'}\n"
         f"{cd_block}"
+    )
+
+
+def format_ticket(t: dict) -> str:
+    st_emoji = "🔓" if t["status"] == "Открыт" else "🔒"
+    uname = f"@{t['username']}" if t.get("username") else "без username"
+    reply_block = f"\n💬 <b>Ответ админа:</b> {t['admin_reply']}" if t.get("admin_reply") else ""
+    return (
+        f"🎫 <b>Тикет {t['ticket_code']}</b> · {st_emoji} <code>{t['status']}</code>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <b>Клиент:</b> {t['full_name']} ({uname}, ID: <code>{t['client_id']}</code>)\n"
+        f"📝 <b>Запрос:</b> {t['message']}"
+        f"{reply_block}"
     )
 
 
@@ -318,14 +338,24 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             ]),
         )
     elif action == "support":
+        await state.clear()
         await safe_edit_text(
             callback.message,
             "💬 <b>ЦС · Поддержка</b>\n"
             "━━━━━━━━━━━━━━━━━━\n"
             f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n\n"
-            "Напишите ваш вопрос — мы передадим его администратору.",
+            "Нажмите кнопку ниже, чтобы отправить обращение администратору.",
+            reply_markup=support_kb(),
+        )
+    elif action == "ticket_new":
+        await state.set_state(SupportStates.waiting_message)
+        await safe_edit_text(
+            callback.message,
+            "✉️ <b>Новое обращение в поддержку</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "Напишите ваш вопрос или проблему одним сообщением:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
+                [InlineKeyboardButton(text="❌ Отмена", callback_data="c:support")]
             ]),
         )
     elif action == "order":
@@ -340,10 +370,7 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     elif action == "srv":
         cd_left = get_client_cd_left(uid)
         if cd_left > 0:
-            await callback.answer(
-                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
-                show_alert=True,
-            )
+            await callback.answer(f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.", show_alert=True)
             return
         srv_key = parts[2]
         if srv_key == "custom":
@@ -361,7 +388,7 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
                 callback.message,
                 "✍️ <b>Своя задача</b>\n"
                 "━━━━━━━━━━━━━━━━━━\n"
-                "Опишите подробно, что именно нужно сделать (без предметов, очередь, сопровождение и т.п.):",
+                "Опишите подробно, что именно нужно сделать:",
             )
             await callback.answer()
             return
@@ -374,10 +401,7 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     elif action == "tar":
         cd_left = get_client_cd_left(uid)
         if cd_left > 0:
-            await callback.answer(
-                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
-                show_alert=True,
-            )
+            await callback.answer(f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.", show_alert=True)
             return
         srv_key, idx = parts[2], int(parts[3])
         tariff_name, price = TARIFFS[srv_key]["options"][idx]
@@ -402,10 +426,7 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     elif action == "confirm":
         cd_left = get_client_cd_left(uid)
         if cd_left > 0:
-            await callback.answer(
-                f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.",
-                show_alert=True,
-            )
+            await callback.answer(f"⏳ КД на создание заказов: ещё {format_cd(cd_left)}.", show_alert=True)
             return
         data = await state.get_data()
         if not data.get("phone") or not data.get("address"):
@@ -421,6 +442,29 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         )
         await notify_admins(bot=callback.bot, text=f"🆕 <b>Новый заказ!</b>\n\n{format_order(order)}")
     await callback.answer()
+
+
+@dp.message(SupportStates.waiting_message)
+async def step_support_message(message: Message, state: FSMContext):
+    u = message.from_user
+    if is_blocked(u.id, u.username):
+        return
+    text = (message.text or "").strip()
+    if len(text) < 2:
+        await message.answer("Напишите текст обращения подробнее:")
+        return
+    ticket = db.create_ticket(u.id, u.username, u.full_name, text)
+    await state.clear()
+    role = db.get_user_role(u.id, ADMIN_IDS)
+    await message.answer(
+        f"✅ Обращение <b>{ticket['ticket_code']}</b> отправлено! Администратор скоро ответит.",
+        reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
+        parse_mode="HTML",
+    )
+    await notify_admins(
+        message.bot,
+        f"🆕 <b>Новый тикет поддержки</b>\n\n{format_ticket(ticket)}",
+    )
 
 
 @dp.message(OrderStates.custom_task)
@@ -451,22 +495,13 @@ async def step_name(message: Message, state: FSMContext):
         await message.answer("🐾 Введите <b>кличку собаки</b>:", parse_mode="HTML")
     elif data["service_key"] == "snow":
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "🚗 Укажите <b>местонахождение автомобиля</b> (корпус, парковка, ориентиры):",
-            parse_mode="HTML",
-        )
+        await message.answer("🚗 Укажите <b>местонахождение автомобиля</b>:", parse_mode="HTML")
     elif data["service_key"] == "plot_snow":
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "❄️ Укажите <b>адрес участка</b> (улица, дом/участок, ориентиры):",
-            parse_mode="HTML",
-        )
+        await message.answer("❄️ Укажите <b>адрес участка</b>:", parse_mode="HTML")
     else:
         await state.set_state(OrderStates.address)
-        await message.answer(
-            "📍 Укажите <b>адрес</b> (корпус, подъезд, этаж, квартира):",
-            parse_mode="HTML",
-        )
+        await message.answer("📍 Укажите <b>адрес</b>:", parse_mode="HTML")
 
 
 @dp.message(OrderStates.dog_name)
@@ -508,18 +543,7 @@ async def step_time(message: Message, state: FSMContext):
         return
     await state.update_data(desired_time=t)
     await state.set_state(OrderStates.comment)
-    data = await state.get_data()
-    if data["service_key"] == "dog":
-        prompt = "📝 Укажите <b>особенности и инструкции по собаке</b> (или «-»):"
-    elif data["service_key"] == "snow":
-        prompt = "📝 Укажите <b>марку, госномер и детали откапывания</b> (или «-»):"
-    elif data["service_key"] == "plot_snow":
-        prompt = "📝 Укажите <b>размер участка, куда сгребать снег и прочие детали</b> (или «-»):"
-    elif data["service_key"] == "custom":
-        prompt = "📝 Добавьте <b>уточнения по задаче</b> (или «-»):"
-    else:
-        prompt = "📝 Добавьте <b>дополнительный комментарий</b> (или «-»):"
-    await message.answer(prompt, parse_mode="HTML")
+    await message.answer("📝 Добавьте <b>дополнительный комментарий</b> (или «-»):", parse_mode="HTML")
 
 
 @dp.message(OrderStates.comment)
@@ -536,13 +560,9 @@ async def step_comment(message: Message, state: FSMContext):
         parts_comment.append(f"Кличка: {data['dog_name']}")
     if comment:
         parts_comment.append(comment)
-    final_comment = "; ".join(parts_comment)
-    await state.update_data(comment=final_comment)
+    await state.update_data(comment="; ".join(parts_comment))
     await state.set_state(OrderStates.phone)
-    await message.answer(
-        "📱 Поделитесь номером телефона через кнопку ниже:",
-        reply_markup=phone_request_kb(),
-    )
+    await message.answer("📱 Поделитесь номером телефона через кнопку ниже:", reply_markup=phone_request_kb())
 
 
 @dp.message(OrderStates.phone)
@@ -554,10 +574,7 @@ async def step_phone(message: Message, state: FSMContext):
         await message.answer("Оформление отменено.", reply_markup=ReplyKeyboardRemove())
         return
     if not message.contact or not message.contact.phone_number:
-        await message.answer(
-            "Пожалуйста, нажмите кнопку «📱 Поделиться номером телефона».",
-            reply_markup=phone_request_kb(),
-        )
+        await message.answer("Пожалуйста, нажмите кнопку «📱 Поделиться номером телефона».", reply_markup=phone_request_kb())
         return
     phone = message.contact.phone_number
     db.upsert_user(
@@ -583,6 +600,38 @@ async def step_phone(message: Message, state: FSMContext):
     )
     await message.answer("✅ Данные получены.", reply_markup=ReplyKeyboardRemove())
     await message.answer(summary, reply_markup=confirm_order_kb(), parse_mode="HTML")
+
+
+@dp.message(AdminStates.ticket_reply)
+async def admin_ticket_reply_input(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    reply_text = (message.text or "").strip()
+    if not reply_text:
+        await message.answer("Введите текст ответа клиенту:")
+        return
+    data = await state.get_data()
+    tid = int(data["reply_ticket_id"])
+    ticket = db.reply_ticket(tid, reply_text, reopen=False)
+    await state.clear()
+    if not ticket:
+        await message.answer("❌ Тикет не найден.")
+        return
+    try:
+        await message.bot.send_message(
+            ticket["client_id"],
+            f"💬 <b>Ответ по тикету {ticket['ticket_code']}</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            f"{reply_text}",
+            parse_mode="HTML",
+        )
+    except Exception:
+        logging.exception("Failed to deliver ticket reply to %s", ticket["client_id"])
+    await message.answer(
+        f"✅ Ответ отправлен клиенту.\n\n{format_ticket(ticket)}",
+        reply_markup=admin_ticket_actions_kb(tid, ticket["status"]),
+        parse_mode="HTML",
+    )
 
 
 @dp.message(AdminStates.order_cooldown_minutes)
@@ -680,6 +729,82 @@ async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
     if action == "home":
         await state.clear()
         await safe_edit_text(callback.message, "🛠 <b>ЦС · Панель администратора</b>", reply_markup=admin_home_kb())
+    elif action == "tickets":
+        mode = parts[2]
+        status = "Открыт" if mode == "open" else "Закрыт"
+        tickets = db.list_tickets(status=status, limit=15)
+        if not tickets:
+            await safe_edit_text(
+                callback.message,
+                f"📭 Тикетов со статусом «{status}» пока нет.",
+                reply_markup=admin_home_kb(),
+                parse_mode=None,
+            )
+        else:
+            emoji = "🔓" if status == "Открыт" else "🔒"
+            rows = [
+                [
+                    InlineKeyboardButton(
+                        text=f"{emoji} {t['ticket_code']} · {t['full_name']}",
+                        callback_data=f"a:tk_view:{t['id']}",
+                    )
+                ]
+                for t in tickets
+            ]
+            rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")])
+            await safe_edit_text(
+                callback.message,
+                f"<b>{emoji} Тикеты ({status})</b>",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+            )
+    elif action == "tk_view":
+        tid = int(parts[2])
+        t = db.get_ticket(tid)
+        if not t:
+            await callback.answer("Тикет не найден", show_alert=True)
+            return
+        await safe_edit_text(callback.message, format_ticket(t), reply_markup=admin_ticket_actions_kb(tid, t["status"]))
+    elif action == "tk_reply":
+        tid = int(parts[2])
+        t = db.get_ticket(tid)
+        if not t:
+            await callback.answer("Тикет не найден", show_alert=True)
+            return
+        await state.set_state(AdminStates.ticket_reply)
+        await state.update_data(reply_ticket_id=tid)
+        await safe_edit_text(
+            callback.message,
+            f"✉️ Напишите ответ клиенту по тикету <b>{t['ticket_code']}</b>:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="❌ Отмена", callback_data=f"a:tk_view:{tid}")]
+            ]),
+        )
+    elif action == "tk_open":
+        tid = int(parts[2])
+        t = db.set_ticket_status(tid, "Открыт")
+        if t:
+            try:
+                await callback.bot.send_message(
+                    t["client_id"],
+                    f"🔓 Ваш тикет <b>{t['ticket_code']}</b> открыт, вопросом занимается администратор.",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                logging.exception("Failed to notify client %s on ticket open", t["client_id"])
+            await safe_edit_text(callback.message, format_ticket(t), reply_markup=admin_ticket_actions_kb(tid, t["status"]))
+    elif action == "tk_close":
+        tid = int(parts[2])
+        t = db.set_ticket_status(tid, "Закрыт")
+        if t:
+            try:
+                await callback.bot.send_message(
+                    t["client_id"],
+                    f"🔒 Ваш тикет <b>{t['ticket_code']}</b> закрыт.",
+                    parse_mode="HTML",
+                )
+            except Exception:
+                logging.exception("Failed to notify client %s on ticket close", t["client_id"])
+            await safe_edit_text(callback.message, format_ticket(t), reply_markup=admin_ticket_actions_kb(tid, t["status"]))
     elif action == "orders":
         mode = parts[2]
         if mode == "new":
