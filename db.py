@@ -34,6 +34,19 @@ def init_db() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS support_tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticket_code TEXT UNIQUE NOT NULL,
+                client_id INTEGER NOT NULL,
+                username TEXT,
+                full_name TEXT NOT NULL,
+                message TEXT NOT NULL,
+                admin_reply TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Открыт',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE TABLE IF NOT EXISTS orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 order_code TEXT UNIQUE NOT NULL,
@@ -75,6 +88,64 @@ def init_db() -> None:
                 """,
                 (exec_id, name),
             )
+
+
+def create_ticket(client_id: int, username: str | None, full_name: str, text: str) -> dict[str, Any]:
+    clean_username = (username or "").lstrip("@") or None
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO support_tickets (ticket_code, client_id, username, full_name, message, status)
+            VALUES ('TEMP', ?, ?, ?, ?, 'Открыт')
+            """,
+            (client_id, clean_username, full_name, text.strip()),
+        )
+        ticket_id = cur.lastrowid
+        ticket_code = f"ТК-{ticket_id:06d}"
+        conn.execute("UPDATE support_tickets SET ticket_code = ? WHERE id = ?", (ticket_code, ticket_id))
+        row = conn.execute("SELECT * FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
+        return dict(row)
+
+
+def get_ticket(ticket_id: int) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM support_tickets WHERE id = ?", (ticket_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_tickets(status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM support_tickets"
+    params: list[Any] = []
+    if status:
+        sql += " WHERE status = ?"
+        params.append(status)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def set_ticket_status(ticket_id: int, status: str) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE support_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (status, ticket_id),
+        )
+    return get_ticket(ticket_id)
+
+
+def reply_ticket(ticket_id: int, reply_text: str, reopen: bool = False) -> dict[str, Any] | None:
+    status_sql = "status = 'Открыт'," if reopen else ""
+    with get_conn() as conn:
+        conn.execute(
+            f"""
+            UPDATE support_tickets
+            SET admin_reply = ?, {status_sql} updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (reply_text.strip(), ticket_id),
+        )
+    return get_ticket(ticket_id)
 
 
 def upsert_user(
