@@ -5,13 +5,15 @@ from config import COMPANY_SHARE, DB_PATH, EXECUTOR_SHARE, INITIAL_EXECUTORS
 
 
 def get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 
 def init_db() -> None:
     with get_conn() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -110,9 +112,10 @@ def set_user_role(tg_id: int, role: str, full_name: str | None = None) -> None:
         )
 
 
-def list_executors() -> list[sqlite3.Row]:
+def list_executors() -> list[dict[str, Any]]:
     with get_conn() as conn:
-        return conn.execute("SELECT * FROM users WHERE role = 'executor' ORDER BY full_name").fetchall()
+        rows = conn.execute("SELECT * FROM users WHERE role = 'executor' ORDER BY full_name").fetchall()
+        return [dict(r) for r in rows]
 
 
 def create_order(data: dict[str, Any]) -> dict[str, Any]:
@@ -247,4 +250,10 @@ def get_stats(executor_id: int | None = None) -> dict[str, Any]:
                 """,
                 (executor_id,),
             ).fetchone()
-        return dict(row)
+        data = dict(row) if row else {}
+        for k in ("total_orders", "done_orders", "canceled_orders"):
+            data[k] = int(data.get(k) or 0)
+        for k in ("revenue", "company_income", "executors_income", "my_income"):
+            if k in data:
+                data[k] = round(float(data.get(k) or 0), 2)
+        return data
