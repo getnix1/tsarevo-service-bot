@@ -25,6 +25,14 @@ def init_db() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS banned_users (
+                tg_id INTEGER PRIMARY KEY,
+                username TEXT,
+                reason TEXT NOT NULL DEFAULT '',
+                banned_by INTEGER,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE TABLE IF NOT EXISTS orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 order_code TEXT UNIQUE NOT NULL,
@@ -72,6 +80,7 @@ def upsert_user(
     admin_ids: set[int] | None = None,
 ) -> None:
     admin_ids = admin_ids or set()
+    clean_username = (username or "").lstrip("@").lower() or None
     with get_conn() as conn:
         row = conn.execute("SELECT role, phone FROM users WHERE tg_id = ?", (tg_id,)).fetchone()
         role = "admin" if tg_id in admin_ids else (row["role"] if row else "client")
@@ -81,12 +90,12 @@ def upsert_user(
             INSERT INTO users (tg_id, username, full_name, phone, role)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(tg_id) DO UPDATE SET
-                username=excluded.username,
+                username=COALESCE(excluded.username, users.username),
                 full_name=COALESCE(excluded.full_name, users.full_name),
                 phone=COALESCE(excluded.phone, users.phone),
                 role=excluded.role
             """,
-            (tg_id, username, full_name, final_phone, role),
+            (tg_id, clean_username, full_name, final_phone, role),
         )
 
 
@@ -110,6 +119,91 @@ def set_user_role(tg_id: int, role: str, full_name: str | None = None) -> None:
             """,
             (tg_id, full_name or f"User {tg_id}", role),
         )
+
+
+def find_user_by_target(target: str) -> dict[str, Any] | None:
+    raw = target.strip()
+    if not raw:
+        return None
+    with get_conn() as conn:
+        if raw.isdigit():
+            tg_id = int(raw)
+            row = conn.execute("SELECT * FROM users WHERE tg_id = ?", (tg_id,)).fetchone()
+            if row:
+                return dict(row)
+            ban_row = conn.execute("SELECT * FROM banned_users WHERE tg_id = ?", (tg_id,)).fetchone()
+            return dict(ban_row) if ban_row else None
+
+        username = raw.lstrip("@").lower()
+        row = conn.execute("SELECT * FROM users WHERE LOWER(username) = ?", (username,)).fetchone()
+        if row:
+            return dict(row)
+        ban_row = conn.execute("SELECT * FROM banned_users WHERE LOWER(username) = ?", (username,)).fetchone()
+        return dict(ban_row) if ban_row else None
+
+
+def is_user_banned(tg_id: int, username: str | None = None) -> bool:
+    clean_username = (username or "").lstrip("@").lower()
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM banned_users WHERE tg_id = ?", (tg_id,)).fetchone():
+            return True
+        if clean_username and conn.execute(
+            "SELECT 1 FROM banned_users WHERE LOWER(username) = ?", (clean_username,)
+        ).fetchone():
+            return True
+    return False
+
+
+def ban_user(target: str, banned_by: int, reason: str = "") -> dict[str, Any]:
+    raw = target.strip()
+    found = find_user_by_target(raw)
+    if raw.isdigit():
+        tg_id = int(raw)
+        username = (found.get("username") if found else None)
+    else:
+        username = raw.lstrip("@").lower()
+        tg_id = int(found["tg_id"]) if found and found.get("tg_id") else -abs(hash(username) % 10**9)
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO banned_users (tg_id, username, reason, banned_by)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(tg_id) DO UPDATE SET
+                username=COALESCE(excluded.username, banned_users.username),
+                reason=excluded.reason,
+                banned_by=excluded.banned_by
+            """,
+            (tg_id, username, reason.strip(), banned_by),
+        )
+        row = conn.execute("SELECT * FROM banned_users WHERE tg_id = ?", (tg_id,)).fetchone()
+        return dict(row)
+
+
+def unban_user(target: str) -> bool:
+    raw = target.strip()
+    with get_conn() as conn:
+        if raw.isdigit():
+            cur = conn.execute("DELETE FROM banned_users WHERE tg_id = ?", (int(raw),))
+            return cur.rowcount > 0
+        username = raw.lstrip("@").lower()
+        cur = conn.execute("DELETE FROM banned_users WHERE LOWER(username) = ?", (username,))
+        if cur.rowcount > 0:
+            return True
+        found = find_user_by_target(username)
+        if found and found.get("tg_id"):
+            cur = conn.execute("DELETE FROM banned_users WHERE tg_id = ?", (int(found["tg_id"]),))
+            return cur.rowcount > 0
+        return False
+
+
+def list_banned_users(limit: int = 20) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM banned_users ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
 
 
 def list_executors() -> list[dict[str, Any]]:
@@ -187,18 +281,32 @@ def update_order_status(order_id: int, status: str) -> dict[str, Any] | None:
     return get_order(order_id)
 
 
-def set_order_cooldown(order_id: int, seconds: int) -> dict[str, Any] | None:
-    until = int(time.time()) + int(seconds)
+def set_order_cooldown(order_id: int, seconds: int, reset_executor: bool = False) -> dict[str, Any] | None:
+    until = int(time.time()) + max(0, int(seconds)) if seconds > 0 else 0
     with get_conn() as conn:
-        conn.execute(
-            """
-            UPDATE orders
-            SET executor_id = NULL, status = 'Новый', declined_until = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-            """,
-            (until, order_id),
-        )
+        if reset_executor:
+            conn.execute(
+                """
+                UPDATE orders
+                SET executor_id = NULL, status = 'Новый', declined_until = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (until, order_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE orders
+                SET declined_until = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (until, order_id),
+            )
     return get_order(order_id)
+
+
+def clear_order_cooldown(order_id: int) -> dict[str, Any] | None:
+    return set_order_cooldown(order_id, 0, reset_executor=False)
 
 
 def get_order_cooldown_left(order_id: int) -> int:
