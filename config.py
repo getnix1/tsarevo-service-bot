@@ -7,7 +7,7 @@ BOT_TOKEN = (
 
 DB_PATH = (os.getenv("DB_PATH") or "tsarevo_service.db").strip()
 WORK_HOURS = "10:00–21:00"
-DECLINE_COOLDOWN_SECONDS = 600  # 10 минут
+DECLINE_COOLDOWN_SECONDS = 600
 
 ADMIN_IDS: set[int] = {5127859662, 8865466808}
 INITIAL_EXECUTORS: list[tuple[int, str]] = []
