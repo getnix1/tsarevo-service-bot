@@ -342,7 +342,13 @@ async def step_phone(message: Message, state: FSMContext):
         await message.answer("Нажмите кнопку отправки телефона.", reply_markup=phone_request_kb())
         return
     phone = message.contact.phone_number
-    db.upsert_user(message.from_user.id, message.from_user.username, message.from_user.full_name, phone=phone, admin_ids=ADMIN_IDS)
+    db.upsert_user(
+        message.from_user.id,
+        message.from_user.username,
+        message.from_user.full_name,
+        phone=phone,
+        admin_ids=ADMIN_IDS,
+    )
     await state.update_data(phone=phone)
     await state.set_state(OrderStates.confirm)
     data = await state.get_data()
@@ -503,4 +509,29 @@ async def executor_callbacks(callback: CallbackQuery):
             order = db.update_order_status(oid, "Выполнен")
             await notify_client_status(callback.bot, order, "заказ выполнен.")
         await safe_edit_text(callback.message, format_order(order), reply_markup=executor_order_kb(oid, order["status"]))
-    elif action =
+    elif action == "stats":
+        s = db.get_stats(executor_id=uid)
+        text = (
+            "<b>Мой заработок</b>\n\n"
+            f"Назначено: <b>{s['total_orders']}</b>\n"
+            f"Выполнено: <b>{s['done_orders']}</b>\n"
+            f"Отменено: <b>{s['canceled_orders']}</b>\n"
+            f"Заработок (65%): <b>{s['my_income']} ₽</b>"
+        )
+        await safe_edit_text(
+            callback.message,
+            text,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="e:home")]]),
+        )
+    await callback.answer()
+
+
+async def main():
+    logging.info("Starting Tsarevo Service bot...")
+    db.init_db()
+    bot = Bot(token=BOT_TOKEN)
+    await dp.start_polling(bot, drop_pending_updates=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
