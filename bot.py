@@ -48,6 +48,12 @@ class OrderStates(StatesGroup):
     confirm = State()
 
 
+class AdminStates(StatesGroup):
+    order_cooldown_minutes = State()
+    ban_target = State()
+    unban_target = State()
+
+
 PRICES_TEXT = (
     f"<b>ЦАРЁВО СЕРВИС · НАШИ ЦЕНЫ</b>\n"
     f"Часы работы: <b>{WORK_HOURS}</b>\n"
@@ -107,20 +113,17 @@ def format_cd(seconds: int) -> str:
 
 
 def get_cooldown_left(order_id: int) -> int:
-    fn = getattr(db, "get_order_cooldown_left", None)
-    return int(fn(order_id)) if callable(fn) else 0
+    return int(db.get_order_cooldown_left(order_id))
 
 
 def decline_order_with_cooldown(order_id: int) -> dict:
-    fn = getattr(db, "set_order_cooldown", None)
-    if callable(fn):
-        order = fn(order_id, DECLINE_COOLDOWN_SECONDS)
-        if order:
-            return order
-    return db.update_order_status(order_id, "Новый")
+    order = db.set_order_cooldown(order_id, DECLINE_COOLDOWN_SECONDS, reset_executor=True)
+    return order or db.update_order_status(order_id, "Новый")
 
 
 def format_order(o: dict) -> str:
+    cd_left = get_cooldown_left(int(o["id"]))
+    cd_line = f"КД на заказе: <b>{format_cd(cd_left)}</b>\n" if cd_left > 0 else ""
     return (
         f"<b>Заказ {o['order_code']}</b> · <code>{o['status']}</code>\n"
         "------------------\n"
@@ -130,7 +133,8 @@ def format_order(o: dict) -> str:
         f"Адрес: {o['address']}\n"
         f"Время: {o['desired_time']}\n"
         f"Комментарий: {o['comment'] or '—'}\n"
-        f"Исполнитель ID: {o['executor_id'] or 'не назначен'}"
+        f"Исполнитель ID: {o['executor_id'] or 'не назначен'}\n"
+        f"{cd_line}"
     )
 
 
@@ -153,10 +157,19 @@ async def notify_client_status(bot: Bot, order: dict, message: str) -> None:
         logging.exception("Failed to notify client %s", order["client_id"])
 
 
+def is_blocked(user_id: int, username: str | None) -> bool:
+    if user_id in ADMIN_IDS:
+        return False
+    return db.is_user_banned(user_id, username)
+
+
 @dp.message(Command("start"))
 async def cmd_start(message: Message, state: FSMContext):
-    await state.clear()
     u = message.from_user
+    if is_blocked(u.id, u.username):
+        await message.answer("Доступ к боту ограничен.")
+        return
+    await state.clear()
     db.upsert_user(u.id, u.username, u.full_name, admin_ids=ADMIN_IDS)
     role = db.get_user_role(u.id, ADMIN_IDS)
     await message.answer(
@@ -171,6 +184,8 @@ async def cmd_start(message: Message, state: FSMContext):
 
 @dp.message(Command("set_executor"))
 async def cmd_set_executor(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
     parts = (message.text or "").split(maxsplit=2)
     if len(parts) < 2 or not parts[1].isdigit():
         await message.answer("Использование: <code>/set_executor &lt;telegram_id&gt; [Имя]</code>", parse_mode="HTML")
@@ -181,11 +196,47 @@ async def cmd_set_executor(message: Message):
     await message.answer(f"Пользователь <b>{exec_id}</b> ({name}) назначен исполнителем.", parse_mode="HTML")
 
 
+@dp.message(Command("ban"))
+async def cmd_ban(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 2:
+        await message.answer("Использование: <code>/ban &lt;@username|id&gt; [причина]</code>", parse_mode="HTML")
+        return
+    target = parts[1]
+    reason = parts[2] if len(parts) > 2 else ""
+    if target.isdigit() and int(target) in ADMIN_IDS:
+        await message.answer("Администратора забанить нельзя.")
+        return
+    rec = db.ban_user(target, message.from_user.id, reason)
+    await message.answer(
+        f"Забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("unban"))
+async def cmd_unban(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        await message.answer("Использование: <code>/unban &lt;@username|id&gt;</code>", parse_mode="HTML")
+        return
+    ok = db.unban_user(parts[1])
+    await message.answer("Пользователь разбанен." if ok else "Пользователь в бан-листе не найден.")
+
+
 @dp.callback_query(F.data.startswith("c:"))
 async def client_callbacks(callback: CallbackQuery, state: FSMContext):
+    u = callback.from_user
+    if is_blocked(u.id, u.username):
+        await callback.answer("Доступ к боту ограничен.", show_alert=True)
+        return
     parts = callback.data.split(":")
     action = parts[1]
-    uid = callback.from_user.id
+    uid = u.id
     role = db.get_user_role(uid, ADMIN_IDS)
 
     if action == "main":
@@ -273,6 +324,8 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(OrderStates.client_name)
 async def step_name(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
     name = (message.text or "").strip()
     if len(name) < 2:
         await message.answer("Введите корректное имя:")
@@ -289,6 +342,8 @@ async def step_name(message: Message, state: FSMContext):
 
 @dp.message(OrderStates.dog_name)
 async def step_dog_name(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
     dog_name = (message.text or "").strip()
     if not dog_name:
         await message.answer("Введите кличку собаки:")
@@ -300,6 +355,8 @@ async def step_dog_name(message: Message, state: FSMContext):
 
 @dp.message(OrderStates.address)
 async def step_address(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
     addr = (message.text or "").strip()
     if len(addr) < 3:
         await message.answer("Введите адрес:")
@@ -311,6 +368,8 @@ async def step_address(message: Message, state: FSMContext):
 
 @dp.message(OrderStates.desired_time)
 async def step_time(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
     t = (message.text or "").strip()
     if not t:
         await message.answer(f"Укажите время ({WORK_HOURS}):")
@@ -322,6 +381,8 @@ async def step_time(message: Message, state: FSMContext):
 
 @dp.message(OrderStates.comment)
 async def step_comment(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
     raw = (message.text or "").strip()
     data = await state.get_data()
     comment = "" if raw == "-" else raw
@@ -334,7 +395,9 @@ async def step_comment(message: Message, state: FSMContext):
 
 @dp.message(OrderStates.phone)
 async def step_phone(message: Message, state: FSMContext):
-    if message.text == "❌ Отменить оформление":
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
+    if message.text == "Отменить оформление":
         await state.clear()
         await message.answer("Оформление отменено.", reply_markup=ReplyKeyboardRemove())
         return
@@ -366,12 +429,75 @@ async def step_phone(message: Message, state: FSMContext):
     await message.answer(summary, reply_markup=confirm_order_kb(), parse_mode="HTML")
 
 
+@dp.message(AdminStates.order_cooldown_minutes)
+async def admin_set_order_cd_input(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    raw = (message.text or "").strip()
+    if not raw.isdigit() or int(raw) <= 0:
+        await message.answer("Введите целое число минут больше 0 (например, <code>15</code>):", parse_mode="HTML")
+        return
+    minutes = int(raw)
+    data = await state.get_data()
+    oid = int(data["cd_order_id"])
+    order = db.set_order_cooldown(oid, minutes * 60, reset_executor=False)
+    await state.clear()
+    if not order:
+        await message.answer("Заказ не найден.")
+        return
+    await message.answer(
+        f"На заказ <b>{order['order_code']}</b> накинут КД: <b>{minutes} мин</b>.\n\n{format_order(order)}",
+        reply_markup=admin_order_actions_kb(oid, has_cooldown=True),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(AdminStates.ban_target)
+async def admin_ban_input(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    raw = (message.text or "").strip()
+    parts = raw.split(maxsplit=1)
+    target = parts[0] if parts else ""
+    reason = parts[1] if len(parts) > 1 else ""
+    if not target:
+        await message.answer("Укажите <code>@username</code> или <code>telegram_id</code>:", parse_mode="HTML")
+        return
+    if target.isdigit() and int(target) in ADMIN_IDS:
+        await message.answer("Администратора забанить нельзя.")
+        return
+    rec = db.ban_user(target, message.from_user.id, reason)
+    await state.clear()
+    await message.answer(
+        f"Пользователь забанен: <code>{rec['tg_id']}</code>" + (f" (@{rec['username']})" if rec.get("username") else ""),
+        reply_markup=admin_home_kb(),
+        parse_mode="HTML",
+    )
+
+
+@dp.message(AdminStates.unban_target)
+async def admin_unban_input(message: Message, state: FSMContext):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    target = (message.text or "").strip()
+    ok = db.unban_user(target)
+    await state.clear()
+    await message.answer(
+        "Пользователь разбанен." if ok else "Пользователь в бан-листе не найден.",
+        reply_markup=admin_home_kb(),
+    )
+
+
 @dp.callback_query(F.data.startswith("a:"))
-async def admin_callbacks(callback: CallbackQuery):
+async def admin_callbacks(callback: CallbackQuery, state: FSMContext):
+    if callback.from_user.id not in ADMIN_IDS:
+        await callback.answer("Недостаточно прав", show_alert=True)
+        return
     parts = callback.data.split(":")
     action = parts[1]
 
     if action == "home":
+        await state.clear()
         await safe_edit_text(callback.message, "<b>Панель администратора</b>", reply_markup=admin_home_kb())
     elif action == "orders":
         mode = parts[2]
@@ -396,12 +522,57 @@ async def admin_callbacks(callback: CallbackQuery):
         if not o:
             await callback.answer("Заказ не найден", show_alert=True)
             return
-        await safe_edit_text(callback.message, format_order(o), reply_markup=admin_order_actions_kb(oid))
+        has_cd = get_cooldown_left(oid) > 0
+        await safe_edit_text(callback.message, format_order(o), reply_markup=admin_order_actions_kb(oid, has_cooldown=has_cd))
+    elif action == "cd_prompt":
+        oid = int(parts[2])
+        await state.set_state(AdminStates.order_cooldown_minutes)
+        await state.update_data(cd_order_id=oid)
+        await safe_edit_text(
+            callback.message,
+            f"Введите количество минут КД для заказа <b>#{oid}</b> (например, <code>15</code>):",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data=f"a:view:{oid}")]]),
+        )
+    elif action == "cd_clear":
+        oid = int(parts[2])
+        order = db.clear_order_cooldown(oid)
+        if order:
+            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=False))
+    elif action == "ban_prompt":
+        await state.set_state(AdminStates.ban_target)
+        await safe_edit_text(
+            callback.message,
+            "Введите <code>@username</code> или <code>telegram_id</code> для бана (можно через пробел указать причину):",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data="a:home")]]),
+        )
+    elif action == "unban_prompt":
+        await state.set_state(AdminStates.unban_target)
+        await safe_edit_text(
+            callback.message,
+            "Введите <code>@username</code> или <code>telegram_id</code> для разбана:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Отмена", callback_data="a:home")]]),
+        )
+    elif action == "ban_list":
+        banned = db.list_banned_users(limit=20)
+        if not banned:
+            text = "<b>Бан-лист пуст.</b>"
+        else:
+            lines = ["<b>Забаненные пользователи:</b>"]
+            for b in banned:
+                uname = f"@{b['username']}" if b.get("username") else "без username"
+                reason = f" — {b['reason']}" if b.get("reason") else ""
+                lines.append(f"• <code>{b['tg_id']}</code> ({uname}){reason}")
+            text = "\n".join(lines)
+        await safe_edit_text(
+            callback.message,
+            text,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Назад", callback_data="a:home")]]),
+        )
     elif action == "assign_list":
         oid = int(parts[2])
         cd_left = get_cooldown_left(oid)
         if cd_left > 0:
-            await callback.answer(f"КД после отказа: {format_cd(cd_left)}", show_alert=True)
+            await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
             return
         executors = db.list_executors()
         if not executors:
@@ -417,7 +588,7 @@ async def admin_callbacks(callback: CallbackQuery):
         oid, exec_id = int(parts[2]), int(parts[3])
         cd_left = get_cooldown_left(oid)
         if cd_left > 0:
-            await callback.answer(f"КД после отказа: {format_cd(cd_left)}", show_alert=True)
+            await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
             return
         order = db.assign_executor(oid, exec_id)
         if order:
@@ -426,18 +597,19 @@ async def admin_callbacks(callback: CallbackQuery):
                 await callback.bot.send_message(exec_id, f"<b>Назначен новый заказ</b>\n\n{format_order(order)}", parse_mode="HTML")
             except Exception:
                 logging.exception("Failed to notify executor %s", exec_id)
-            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid))
+            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=False))
     elif action == "st":
         oid, status = int(parts[2]), parts[3]
         if status == "Новый":
             cd_left = get_cooldown_left(oid)
             if cd_left > 0:
-                await callback.answer(f"КД после отказа: {format_cd(cd_left)}", show_alert=True)
+                await callback.answer(f"На заказе КД: ещё {format_cd(cd_left)}", show_alert=True)
                 return
         order = db.update_order_status(oid, status)
         if order:
             await notify_client_status(callback.bot, order, f"статус: {status}.")
-            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid))
+            has_cd = get_cooldown_left(oid) > 0
+            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid, has_cooldown=has_cd))
     elif action == "stats":
         s = db.get_stats()
         text = (
@@ -459,7 +631,11 @@ async def admin_callbacks(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("e:"))
 async def executor_callbacks(callback: CallbackQuery):
-    uid = callback.from_user.id
+    u = callback.from_user
+    if is_blocked(u.id, u.username):
+        await callback.answer("Доступ к боту ограничен.", show_alert=True)
+        return
+    uid = u.id
     parts = callback.data.split(":")
     action = parts[1]
 
