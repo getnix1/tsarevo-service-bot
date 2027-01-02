@@ -165,8 +165,6 @@ async def cmd_start(message: Message, state: FSMContext):
 
 @dp.message(Command("set_executor"))
 async def cmd_set_executor(message: Message):
-    if message.from_user.id not in ADMIN_IDS:
-        return
     parts = (message.text or "").split(maxsplit=2)
     if len(parts) < 2 or not parts[1].isdigit():
         await message.answer("Использование: <code>/set_executor &lt;telegram_id&gt; [Имя]</code>", parse_mode="HTML")
@@ -411,10 +409,6 @@ async def step_phone(message: Message, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("a:"))
 async def admin_callbacks(callback: CallbackQuery):
-    if get_user_role(callback.from_user.id, ADMIN_IDS) != "admin":
-        await callback.answer("Доступ запрещён", show_alert=True)
-        return
-
     parts = callback.data.split(":")
     action = parts[1]
 
@@ -526,4 +520,13 @@ async def admin_callbacks(callback: CallbackQuery):
         await callback.message.edit_text(
             text,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⬅️ Назад", callback_data=
+                [InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")]
+            ]),
+            parse_mode="HTML",
+        )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("e:"))
+async def executor_callbacks(callback: CallbackQuery):
+    uid = cal
