@@ -1,4 +1,5 @@
 import sqlite3
+import time
 from typing import Any
 from config import COMPANY_SHARE, DB_PATH, EXECUTOR_SHARE, INITIAL_EXECUTORS
 
@@ -38,6 +39,7 @@ def init_db() -> None:
                 desired_time TEXT NOT NULL,
                 comment TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'Новый',
+                declined_until INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (client_id) REFERENCES users(tg_id),
@@ -45,6 +47,10 @@ def init_db() -> None:
             );
             """
         )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(orders)").fetchall()}
+        if "declined_until" not in cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN declined_until INTEGER NOT NULL DEFAULT 0")
+
         for exec_id, name in INITIAL_EXECUTORS:
             conn.execute(
                 """
@@ -176,6 +182,28 @@ def update_order_status(order_id: int, status: str) -> dict[str, Any] | None:
             (status, order_id),
         )
     return get_order(order_id)
+
+
+def set_order_cooldown(order_id: int, seconds: int) -> dict[str, Any] | None:
+    until = int(time.time()) + int(seconds)
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE orders
+            SET executor_id = NULL, status = 'Новый', declined_until = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (until, order_id),
+        )
+    return get_order(order_id)
+
+
+def get_order_cooldown_left(order_id: int) -> int:
+    order = get_order(order_id)
+    if not order:
+        return 0
+    left = int(order.get("declined_until") or 0) - int(time.time())
+    return max(0, left)
 
 
 def assign_executor(order_id: int, executor_id: int) -> dict[str, Any] | None:
