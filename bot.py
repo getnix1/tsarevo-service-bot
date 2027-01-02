@@ -39,6 +39,7 @@ ORDER_COOLDOWN_SECONDS = getattr(config, "DECLINE_COOLDOWN_SECONDS", 600)
 
 
 class OrderStates(StatesGroup):
+    custom_task = State()
     client_name = State()
     dog_name = State()
     address = State()
@@ -74,7 +75,9 @@ PRICES_TEXT = (
     "🚗 <b>Откапывание автомобиля от снега</b>\n"
     "• Откопать автомобиль — <b>200 ₽</b>\n\n"
     "❄️ <b>Уборка участка от снега</b>\n"
-    "• Уборка участка — <b>500 ₽</b>"
+    "• Уборка участка — <b>500 ₽</b>\n\n"
+    "✍️ <b>Своя задача (очередь, сопровождение, присмотр и др.)</b>\n"
+    "• Стоимость — <b>по договорённости</b>"
 )
 
 ABOUT_TEXT = (
@@ -120,6 +123,11 @@ async def safe_edit_text(
             raise
 
 
+def format_price(price: int | float | None) -> str:
+    val = int(price or 0)
+    return "<b>по договорённости</b>" if val <= 0 else f"<b>{val} ₽</b>"
+
+
 def format_cd(seconds: int) -> str:
     mins, secs = divmod(max(0, seconds), 60)
     return f"{mins} мин {secs:02d} сек" if mins else f"{secs} сек"
@@ -162,7 +170,7 @@ def format_order(o: dict) -> str:
         f"🧾 <b>Заказ {o['order_code']}</b> · {st_emoji} <code>{o['status']}</code>\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"🔹 <b>Услуга:</b> {o['service_type']} — {o['tariff_name']}\n"
-        f"💰 <b>Стоимость:</b> <b>{o['price']} ₽</b>\n"
+        f"💰 <b>Стоимость:</b> {format_price(o['price'])}\n"
         f"👤 <b>Клиент:</b> {o['client_name']} ({o['phone']})\n"
         f"📍 <b>Адрес:</b> {o['address']}\n"
         f"🕒 <b>Время:</b> {o['desired_time']}\n"
@@ -338,6 +346,26 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             )
             return
         srv_key = parts[2]
+        if srv_key == "custom":
+            await state.update_data(
+                client_id=uid,
+                service_key="custom",
+                service_type="Своя задача",
+                tariff_name="По договорённости",
+                price=0,
+                dog_name=None,
+                custom_task=None,
+            )
+            await state.set_state(OrderStates.custom_task)
+            await safe_edit_text(
+                callback.message,
+                "✍️ <b>Своя задача</b>\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Опишите подробно, что именно нужно сделать (без предметов, очередь, сопровождение и т.п.):",
+            )
+            await callback.answer()
+            return
+        await state.update_data(dog_name=None, custom_task=None)
         await safe_edit_text(
             callback.message,
             f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите подходящий тариф:",
@@ -359,6 +387,8 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             service_type=TARIFFS[srv_key]["title"],
             tariff_name=tariff_name,
             price=price,
+            dog_name=None,
+            custom_task=None,
         )
         await state.set_state(OrderStates.client_name)
         await safe_edit_text(
@@ -391,6 +421,19 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
         )
         await notify_admins(bot=callback.bot, text=f"🆕 <b>Новый заказ!</b>\n\n{format_order(order)}")
     await callback.answer()
+
+
+@dp.message(OrderStates.custom_task)
+async def step_custom_task(message: Message, state: FSMContext):
+    if is_blocked(message.from_user.id, message.from_user.username):
+        return
+    task = (message.text or "").strip()
+    if len(task) < 5:
+        await message.answer("Опишите задачу чуть подробнее (хотя бы пару слов):")
+        return
+    await state.update_data(custom_task=task)
+    await state.set_state(OrderStates.client_name)
+    await message.answer("👤 Введите ваше <b>имя</b>:", parse_mode="HTML")
 
 
 @dp.message(OrderStates.client_name)
@@ -472,6 +515,8 @@ async def step_time(message: Message, state: FSMContext):
         prompt = "📝 Укажите <b>марку, госномер и детали откапывания</b> (или «-»):"
     elif data["service_key"] == "plot_snow":
         prompt = "📝 Укажите <b>размер участка, куда сгребать снег и прочие детали</b> (или «-»):"
+    elif data["service_key"] == "custom":
+        prompt = "📝 Добавьте <b>уточнения по задаче</b> (или «-»):"
     else:
         prompt = "📝 Добавьте <b>дополнительный комментарий</b> (или «-»):"
     await message.answer(prompt, parse_mode="HTML")
@@ -484,9 +529,15 @@ async def step_comment(message: Message, state: FSMContext):
     raw = (message.text or "").strip()
     data = await state.get_data()
     comment = "" if raw == "-" else raw
+    parts_comment = []
+    if data.get("custom_task"):
+        parts_comment.append(f"Задача: {data['custom_task']}")
     if data.get("dog_name"):
-        comment = f"Кличка: {data['dog_name']}" + (f"; {comment}" if comment else "")
-    await state.update_data(comment=comment)
+        parts_comment.append(f"Кличка: {data['dog_name']}")
+    if comment:
+        parts_comment.append(comment)
+    final_comment = "; ".join(parts_comment)
+    await state.update_data(comment=final_comment)
     await state.set_state(OrderStates.phone)
     await message.answer(
         "📱 Поделитесь номером телефона через кнопку ниже:",
@@ -523,7 +574,7 @@ async def step_phone(message: Message, state: FSMContext):
         "📋 <b>Проверьте заказ перед отправкой:</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"🔹 <b>Услуга:</b> {data['service_type']} — {data['tariff_name']}\n"
-        f"💰 <b>Стоимость:</b> <b>{data['price']} ₽</b>\n"
+        f"💰 <b>Стоимость:</b> {format_price(data['price'])}\n"
         f"👤 <b>Имя:</b> {data['client_name']}\n"
         f"📱 <b>Телефон:</b> {phone}\n"
         f"📍 <b>Адрес:</b> {data['address']}\n"
