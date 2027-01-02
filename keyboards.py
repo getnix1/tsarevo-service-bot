@@ -90,14 +90,26 @@ def admin_home_kb() -> InlineKeyboardMarkup:
     )
 
 
-def admin_order_actions_kb(order_id: int, has_cooldown: bool = False) -> InlineKeyboardMarkup:
+def admin_order_actions_kb(
+    order_id: int,
+    has_cooldown: bool = False,
+    has_client_cooldown: bool = False,
+) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(text="✅ Принять", callback_data=f"a:st:{order_id}:Принят")],
         [InlineKeyboardButton(text="👤 Назначить исполнителя", callback_data=f"a:assign_list:{order_id}")],
-        [InlineKeyboardButton(text="⏱ Накинуть КД (мин)", callback_data=f"a:cd_prompt:{order_id}")],
+        [
+            InlineKeyboardButton(text="⏱ КД заказа (мин)", callback_data=f"a:cd_prompt:{order_id}"),
+            InlineKeyboardButton(text="⏱ КД клиента (мин)", callback_data=f"a:ccd_prompt:{order_id}"),
+        ],
     ]
+    clear_row = []
     if has_cooldown:
-        rows.append([InlineKeyboardButton(text="♻️ Снять КД с заказа", callback_data=f"a:cd_clear:{order_id}")])
+        clear_row.append(InlineKeyboardButton(text="♻️ Снять КД заказа", callback_data=f"a:cd_clear:{order_id}"))
+    if has_client_cooldown:
+        clear_row.append(InlineKeyboardButton(text="♻️ Снять КД клиента", callback_data=f"a:ccd_clear:{order_id}"))
+    if clear_row:
+        rows.append(clear_row)
     rows.extend([
         [
             InlineKeyboardButton(text="🚀 В работу", callback_data=f"a:st:{order_id}:В работе"),
