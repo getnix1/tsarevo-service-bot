@@ -2,6 +2,7 @@ import asyncio
 import logging
 import sys
 from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -13,22 +14,8 @@ from aiogram.types import (
     ReplyKeyboardRemove,
 )
 
-from config import ADMIN_IDS, BOT_TOKEN, DECLINE_COOLDOWN_SECONDS, TARIFFS, WORK_HOURS
-from db import (
-    assign_executor,
-    create_order,
-    get_order,
-    get_order_cooldown_left,
-    get_stats,
-    get_user_role,
-    init_db,
-    list_executors,
-    list_orders,
-    set_order_cooldown,
-    set_user_role,
-    update_order_status,
-    upsert_user,
-)
+import config
+import db
 from keyboards import (
     admin_home_kb,
     admin_order_actions_kb,
@@ -43,6 +30,12 @@ from keyboards import (
 
 logging.basicConfig(level=logging.INFO, stream=sys.stdout)
 dp = Dispatcher()
+
+ADMIN_IDS = config.ADMIN_IDS
+BOT_TOKEN = config.BOT_TOKEN
+TARIFFS = config.TARIFFS
+WORK_HOURS = config.WORK_HOURS
+DECLINE_COOLDOWN_SECONDS = getattr(config, "DECLINE_COOLDOWN_SECONDS", 600)
 
 
 class OrderStates(StatesGroup):
@@ -107,9 +100,36 @@ STATUS_EMOJI = {
 }
 
 
+async def safe_edit_text(
+    message: Message,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+    parse_mode: str | None = "HTML",
+) -> None:
+    try:
+        await message.edit_text(text, reply_markup=reply_markup, parse_mode=parse_mode)
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
+
+
 def format_cd(seconds: int) -> str:
     mins, secs = divmod(max(0, seconds), 60)
     return f"{mins} мин {secs:02d} сек" if mins else f"{secs} сек"
+
+
+def get_cooldown_left(order_id: int) -> int:
+    fn = getattr(db, "get_order_cooldown_left", None)
+    return int(fn(order_id)) if callable(fn) else 0
+
+
+def decline_order_with_cooldown(order_id: int) -> dict:
+    fn = getattr(db, "set_order_cooldown", None)
+    if callable(fn):
+        order = fn(order_id, DECLINE_COOLDOWN_SECONDS)
+        if order:
+            return order
+    return db.update_order_status(order_id, "Новый")
 
 
 def format_order(o: dict) -> str:
@@ -150,8 +170,8 @@ async def notify_client_status(bot: Bot, order: dict, message: str) -> None:
 async def cmd_start(message: Message, state: FSMContext):
     await state.clear()
     u = message.from_user
-    upsert_user(u.id, u.username, u.full_name, admin_ids=ADMIN_IDS)
-    role = get_user_role(u.id, ADMIN_IDS)
+    db.upsert_user(u.id, u.username, u.full_name, admin_ids=ADMIN_IDS)
+    role = db.get_user_role(u.id, ADMIN_IDS)
     await message.answer(
         "✨ <b>ЦС | ЦАРЁВО СЕРВИС</b>\n"
         "━━━━━━━━━━━━━━━━━━\n"
@@ -171,7 +191,7 @@ async def cmd_set_executor(message: Message):
         return
     exec_id = int(parts[1])
     name = parts[2] if len(parts) > 2 else f"Исполнитель {exec_id}"
-    set_user_role(exec_id, "executor", name)
+    db.set_user_role(exec_id, "executor", name)
     await message.answer(f"✅ Пользователь <b>{exec_id}</b> ({name}) назначен исполнителем.", parse_mode="HTML")
 
 
@@ -180,45 +200,46 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
     parts = callback.data.split(":")
     action = parts[1]
     uid = callback.from_user.id
-    role = get_user_role(uid, ADMIN_IDS)
+    role = db.get_user_role(uid, ADMIN_IDS)
 
     if action == "main":
         await state.clear()
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             "✨ <b>ЦС | ЦАРЁВО СЕРВИС</b>\n"
             "━━━━━━━━━━━━━━━━━━\n"
             f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n"
             "👇 Главное меню:",
             reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
-            parse_mode="HTML",
         )
     elif action == "prices":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             PRICES_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✨ Заказать услугу", callback_data="c:order")],
                 [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")],
             ]),
-            parse_mode="HTML",
         )
     elif action == "about":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             ABOUT_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
-            parse_mode="HTML",
         )
     elif action == "faq":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             FAQ_TEXT,
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
-            parse_mode="HTML",
         )
     elif action == "support":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             "💬 <b>ЦС · Поддержка</b>\n"
             "━━━━━━━━━━━━━━━━━━\n"
             f"🕒 Часы работы: <b>{WORK_HOURS}</b>\n\n"
@@ -226,20 +247,19 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="⬅️ Главное меню", callback_data="c:main")]
             ]),
-            parse_mode="HTML",
         )
     elif action == "order":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             "✨ <b>Выберите услугу:</b>",
             reply_markup=services_kb(),
-            parse_mode="HTML",
         )
     elif action == "srv":
         srv_key = parts[2]
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             f"<b>{TARIFFS[srv_key]['title']}</b>\nВыберите подходящий тариф:",
             reply_markup=tariffs_kb(srv_key),
-            parse_mode="HTML",
         )
     elif action == "tar":
         srv_key, idx = parts[2], int(parts[3])
@@ -252,25 +272,25 @@ async def client_callbacks(callback: CallbackQuery, state: FSMContext):
             price=price,
         )
         await state.set_state(OrderStates.client_name)
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             f"Выбрано: <b>{TARIFFS[srv_key]['title']}</b> · {tariff_name} (<b>{price} ₽</b>)\n\n"
             "👤 Введите ваше <b>имя</b>:",
-            parse_mode="HTML",
         )
     elif action == "edit":
         await state.set_state(OrderStates.client_name)
-        await callback.message.edit_text("✏️ Исправим данные. Введите ваше <b>имя</b>:", parse_mode="HTML")
+        await safe_edit_text(callback.message, "✏️ Исправим данные. Введите ваше <b>имя</b>:")
     elif action == "confirm":
         data = await state.get_data()
         if not data.get("phone") or not data.get("address"):
             await callback.answer("Не заполнены обязательные поля", show_alert=True)
             return
-        order = create_order(data)
+        order = db.create_order(data)
         await state.clear()
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             f"🎉 Заказ <b>{order['order_code']}</b> успешно создан!\n\n{format_order(order)}",
             reply_markup=client_main_kb(is_admin=(role == "admin"), is_executor=(role == "executor")),
-            parse_mode="HTML",
         )
         await notify_admins(bot=callback.bot, text=f"🆕 <b>Новый заказ!</b>\n\n{format_order(order)}")
     await callback.answer()
@@ -381,7 +401,7 @@ async def step_phone(message: Message, state: FSMContext):
         return
 
     phone = message.contact.phone_number
-    upsert_user(
+    db.upsert_user(
         message.from_user.id,
         message.from_user.username,
         message.from_user.full_name,
@@ -413,22 +433,22 @@ async def admin_callbacks(callback: CallbackQuery):
     action = parts[1]
 
     if action == "home":
-        await callback.message.edit_text(
+        await safe_edit_text(
+            callback.message,
             "🛠 <b>ЦС · Панель администратора</b>",
             reply_markup=admin_home_kb(),
-            parse_mode="HTML",
         )
     elif action == "orders":
         mode = parts[2]
         if mode == "new":
-            orders = list_orders(["Новый"])
+            orders = db.list_orders(["Новый"])
         elif mode == "active":
-            orders = list_orders(["Принят", "Назначен исполнитель", "В работе"])
+            orders = db.list_orders(["Принят", "Назначен исполнитель", "В работе"])
         else:
-            orders = list_orders(["Выполнен", "Отменён"])
+            orders = db.list_orders(["Выполнен", "Отменён"])
 
         if not orders:
-            await callback.message.edit_text("📭 Заказов пока нет.", reply_markup=admin_home_kb())
+            await safe_edit_text(callback.message, "📭 Заказов пока нет.", reply_markup=admin_home_kb(), parse_mode=None)
         else:
             rows = [
                 [
@@ -440,25 +460,25 @@ async def admin_callbacks(callback: CallbackQuery):
                 for o in orders[:10]
             ]
             rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")])
-            await callback.message.edit_text(
+            await safe_edit_text(
+                callback.message,
                 "<b>📋 Список заказов</b>",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
-                parse_mode="HTML",
             )
     elif action == "view":
         oid = int(parts[2])
-        o = get_order(oid)
+        o = db.get_order(oid)
         if not o:
             await callback.answer("Заказ не найден", show_alert=True)
             return
-        await callback.message.edit_text(format_order(o), reply_markup=admin_order_actions_kb(oid), parse_mode="HTML")
+        await safe_edit_text(callback.message, format_order(o), reply_markup=admin_order_actions_kb(oid))
     elif action == "assign_list":
         oid = int(parts[2])
-        cd_left = get_order_cooldown_left(oid)
+        cd_left = get_cooldown_left(oid)
         if cd_left > 0:
             await callback.answer(f"КД после отказа: ещё {format_cd(cd_left)}", show_alert=True)
             return
-        executors = list_executors()
+        executors = db.list_executors()
         if not executors:
             await callback.answer("Нет исполнителей. Добавьте через /set_executor", show_alert=True)
             return
@@ -467,14 +487,14 @@ async def admin_callbacks(callback: CallbackQuery):
             for e in executors
         ]
         rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"a:view:{oid}")])
-        await callback.message.edit_text("Выберите исполнителя:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await safe_edit_text(callback.message, "Выберите исполнителя:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode=None)
     elif action == "assign":
         oid, exec_id = int(parts[2]), int(parts[3])
-        cd_left = get_order_cooldown_left(oid)
+        cd_left = get_cooldown_left(oid)
         if cd_left > 0:
             await callback.answer(f"КД после отказа: ещё {format_cd(cd_left)}", show_alert=True)
             return
-        order = assign_executor(oid, exec_id)
+        order = db.assign_executor(oid, exec_id)
         if order:
             await notify_client_status(callback.bot, order, "назначен исполнитель.")
             try:
@@ -485,15 +505,15 @@ async def admin_callbacks(callback: CallbackQuery):
                 )
             except Exception:
                 logging.exception("Failed to notify executor %s", exec_id)
-            await callback.message.edit_text(format_order(order), reply_markup=admin_order_actions_kb(oid), parse_mode="HTML")
+            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid))
     elif action == "st":
         oid, status = int(parts[2]), parts[3]
         if status == "Новый":
-            cd_left = get_order_cooldown_left(oid)
+            cd_left = get_cooldown_left(oid)
             if cd_left > 0:
                 await callback.answer(f"КД после отказа: ещё {format_cd(cd_left)}", show_alert=True)
                 return
-        order = update_order_status(oid, status)
+        order = db.update_order_status(oid, status)
         if order:
             await notify_client_status(callback.bot, order, f"статус изменён на «{status}».")
             if order["executor_id"] and status == "Отменён":
@@ -504,29 +524,13 @@ async def admin_callbacks(callback: CallbackQuery):
                     )
                 except Exception:
                     pass
-            await callback.message.edit_text(format_order(order), reply_markup=admin_order_actions_kb(oid), parse_mode="HTML")
+            await safe_edit_text(callback.message, format_order(order), reply_markup=admin_order_actions_kb(oid))
     elif action == "stats":
-        s = get_stats()
+        s = db.get_stats()
         text = (
             "📊 <b>ЦС · Статистика и финансы</b>\n"
             "━━━━━━━━━━━━━━━━━━\n\n"
             f"📦 Всего заказов: <b>{s['total_orders']}</b>\n"
             f"🏁 Выполнено: <b>{s['done_orders']}</b>\n"
             f"❌ Отменено: <b>{s['canceled_orders']}</b>\n\n"
-            f"💰 Выручка (выполненные): <b>{s['revenue']} ₽</b>\n"
-            f"🏢 Доход компании (35%): <b>{s['company_income']} ₽</b>\n"
-            f"👷 Заработок исполнителей (65%): <b>{s['executors_income']} ₽</b>"
-        )
-        await callback.message.edit_text(
-            text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="⬅️ Назад", callback_data="a:home")]
-            ]),
-            parse_mode="HTML",
-        )
-    await callback.answer()
-
-
-@dp.callback_query(F.data.startswith("e:"))
-async def executor_callbacks(callback: CallbackQuery):
-    uid = cal
+            f"💰 Выручка (выполненные)
